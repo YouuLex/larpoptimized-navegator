@@ -22,6 +22,11 @@ internal sealed class MainForm : Form
         _suspendDelay = suspendDelay;
 
         Text = "LarpOptimized";
+        using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("logo.ico"))
+        {
+            if (icon is not null) Icon = new Icon(icon);
+        }
+
         ClientSize = new Size(1100, 700);
         StartPosition = FormStartPosition.CenterScreen;
 
