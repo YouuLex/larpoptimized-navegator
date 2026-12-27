@@ -6,14 +6,18 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Las ramas solo compilan. Las etiquetas v* además publican el .exe en Releases
+# (sin usar artefactos de Actions, que tienen una cuota de almacenamiento).
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
@@ -26,23 +30,8 @@ jobs:
           -p:PublishReadyToRun=true
           -p:DebugType=none
           -o publish
-      - uses: actions/upload-artifact@v7
-        with:
-          name: LarpOptimized-win-x64
-          path: publish/LarpOptimized.exe
-          if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: LarpOptimized-win-x64
-      - name: Crear release
+      - name: Publicar en Releases
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" LarpOptimized.exe --repo "$GITHUB_REPOSITORY" --prerelease --generate-notes
+        run: gh release create $env:GITHUB_REF_NAME publish/LarpOptimized.exe --prerelease --generate-notes
