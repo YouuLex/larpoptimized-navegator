@@ -16,6 +16,6 @@ modo ahorro y video a pantalla completa.
 
 ## Descargar
 
-En **Releases** (se crean al subir una etiqueta `v*`). Las de prueba aparecen como *Pre-release*.
+En **Releases**. Cada subida de cambios crea una *Pre-release* `prueba-N`; usa la de número más alto.
 
 Para probar la suspensión sin esperar: `LarpOptimized.exe --suspender-segundos=20`
