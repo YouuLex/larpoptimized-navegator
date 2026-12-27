@@ -17,6 +17,7 @@ internal sealed class BrowserTab : IDisposable
     public bool IsActive { get; private set; } = true;
     public bool IsSuspended { get; private set; }
     public bool IsLoading { get; set; }
+    public bool IsHome { get; set; }
     public bool IsClosed { get; private set; }
     public DateTime InactiveSince { get; private set; }
 
