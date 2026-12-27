@@ -5,14 +5,16 @@ nah, i'm optimized
 Navegador ligero para Windows 10 y 11 (64 bits), pensado para PC de bajos recursos.
 C#, WinForms y WebView2.
 
-## Versión 0.1
+## Versión 0.2
 
-- Pestañas, barra de direcciones (con búsqueda en DuckDuckGo), atrás, adelante y recargar.
-- Suspensión de pestañas inactivas tras 5 minutos. Las suspendidas muestran `zZ`.
-- Atajos: Ctrl+T (nueva), Ctrl+W (cerrar), Ctrl+L (barra de direcciones). Clic central cierra una pestaña.
+- Pestañas con icono y botón de cerrar, barra de direcciones (busca en DuckDuckGo), atrás, adelante, recargar/detener.
+- Suspensión de pestañas inactivas tras 5 minutos (o desde el menú). Las suspendidas muestran `zZ`.
+- Favoritos, historial (últimas 1000 páginas), descargas, guardado de contraseñas, borrar datos y pantalla completa.
+- Atajos: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+L, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+J, F11.
 
-Pendiente: historial, favoritos, gestión de descargas, contraseñas, bloqueo de anuncios,
-modo ahorro y video a pantalla completa.
+Historial y favoritos se guardan sin cifrar en `%LOCALAPPDATA%\LarpOptimized`.
+
+Pendiente: bloqueo de anuncios, modo ahorro, sugerencias al escribir y gestor de contraseñas guardadas.
 
 ## Descargar
 
