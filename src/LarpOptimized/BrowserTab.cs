@@ -6,6 +6,10 @@ namespace LarpOptimized;
 // Una pestaña: su vista web y su estado.
 internal sealed class BrowserTab : IDisposable
 {
+    // Vídeo o audio ya empezado (aunque esté en pausa o silenciado) en la página principal.
+    private const string HasStartedMedia =
+        "Array.from(document.querySelectorAll('video,audio')).some(m => !m.ended && m.currentTime > 0)";
+
     public WebView2 View { get; } = new() { Dock = DockStyle.Fill };
 
     public string Title { get; private set; } = "Nueva pestaña";
@@ -46,7 +50,9 @@ internal sealed class BrowserTab : IDisposable
 
         IsActive = false;
         InactiveSince = DateTime.UtcNow;
-        View.Visible = false; // WebView2 solo permite suspender vistas ocultas.
+
+        // Ocultar una vista con sonido puede trabar el vídeo al volver: se deja detrás de la activa.
+        if (View.CoreWebView2?.IsDocumentPlayingAudio != true) View.Visible = false;
     }
 
     public async Task SuspendIfIdleAsync(TimeSpan delay)
@@ -55,6 +61,11 @@ internal sealed class BrowserTab : IDisposable
         if (IsActive || core is null || DateTime.UtcNow - InactiveSince < delay) return;
         if (core.IsSuspended || core.IsDocumentPlayingAudio) return;
 
+        // Suspender una página con un vídeo empezado puede obligar a recargarla.
+        if (await core.ExecuteScriptAsync(HasStartedMedia) == "true") return;
+        if (IsActive || IsClosed) return;
+
+        View.Visible = false; // WebView2 solo permite suspender vistas ocultas.
         if (!await core.TrySuspendAsync() || IsClosed) return;
 
         // El usuario pudo volver a la pestaña mientras se suspendía.
