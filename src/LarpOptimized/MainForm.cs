@@ -257,6 +257,11 @@ internal sealed class MainForm : Form
             core.Profile.PreferredColorScheme = _theme.Dark
                 ? CoreWebView2PreferredColorScheme.Dark
                 : CoreWebView2PreferredColorScheme.Light;
+
+            if (tab.IsHome && blank && !tab.IsSuspended)
+            {
+                _ = core.ExecuteScriptAsync($"document.documentElement.style.cssText='{HomePage.Variables(_theme)}'");
+            }
         }
     }
 
@@ -292,7 +297,11 @@ internal sealed class MainForm : Form
     private async Task OpenBlankTabAsync()
     {
         var tab = await OpenTabAsync();
-        if (tab is not null && tab == _active) FocusAddressBar();
+        if (tab is null) return;
+
+        tab.View.CoreWebView2.NavigateToString(
+            HomePage.Build(_theme, _store?.Favorites ?? [], _store?.History ?? []));
+        if (tab == _active) FocusAddressBar();
     }
 
     private async Task ReopenTabAsync()
@@ -352,8 +361,18 @@ internal sealed class MainForm : Form
             if (tab == _active) UpdateToolbar();
         };
         core.HistoryChanged += (_, _) => { if (tab == _active) UpdateToolbar(); };
-        core.NavigationStarting += (_, _) =>
+        core.NavigationStarting += (_, e) =>
         {
+            if (e.Uri.StartsWith(HomePage.SearchPrefix, StringComparison.Ordinal))
+            {
+                e.Cancel = true;
+                var url = SearchTarget(e.Uri[HomePage.SearchPrefix.Length..]);
+                BeginInvoke(() => { if (!tab.IsClosed) core.Navigate(url); });
+                return;
+            }
+
+            // NavigateToString llega como "data:"; solo la página de inicio se carga así desde el programa.
+            tab.IsHome = e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
             tab.IsLoading = true;
             if (tab == _active) UpdateToolbar();
         };
@@ -375,6 +394,14 @@ internal sealed class MainForm : Form
             BeginInvoke(() => OnProcessFailed(tab, kind));
         };
         tab.View.KeyDown += (_, e) => e.Handled = HandleShortcut(e.KeyData);
+    }
+
+    // Lo escrito en el buscador de inicio; desde ahí solo se abren direcciones web.
+    private static string SearchTarget(string query)
+    {
+        var text = Uri.UnescapeDataString(query.Replace('+', ' '));
+        var url = AddressParser.ToUrl(text);
+        return IsWeb(url) ? url : "https://duckduckgo.com/?q=" + Uri.EscapeDataString(text);
     }
 
     private static bool IsWeb(string url) =>

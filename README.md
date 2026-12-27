@@ -5,8 +5,9 @@ nah, i'm optimized
 Navegador ligero para Windows 10 y 11 (64 bits), pensado para PC de bajos recursos.
 C#, WinForms y WebView2.
 
-## Versión 0.3
+## Versión 0.4
 
+- Página de inicio con buscador, favoritos y sitios recientes.
 - Temas de color (Menú → Tema): Claro, Oscuro, Océano, Bosque, Morado y Atardecer.
 - Pestañas con icono y botón de cerrar, barra de direcciones (busca en DuckDuckGo), atrás, adelante, recargar/detener.
 - Suspensión de pestañas inactivas tras 5 minutos (o desde el menú). Las suspendidas muestran `zZ`. No se suspenden las que tienen un vídeo o audio empezado.
