@@ -13,9 +13,12 @@ internal sealed class ListDialog : Form
     };
     private readonly IReadOnlyList<Entry> _entries;
 
-    public ListDialog(string title, IReadOnlyList<Entry> entries, Action<string> remove)
+    public ListDialog(string title, IReadOnlyList<Entry> entries, Action<string> remove, Theme theme)
     {
         _entries = entries;
+        BackColor = _list.BackColor = _filter.BackColor = theme.Toolbar;
+        ForeColor = _list.ForeColor = _filter.ForeColor = theme.Text;
+        HandleCreated += (_, _) => theme.ApplyTitleBar(Handle);
 
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
