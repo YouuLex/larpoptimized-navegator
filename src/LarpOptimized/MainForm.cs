@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
@@ -48,6 +50,7 @@ internal sealed class MainForm : Form
     private FormWindowState _stateBeforeFullScreen;
     private bool _fullScreen;
     private bool _engineFailed;
+    private bool _updating;
 
     public MainForm(TimeSpan suspendDelay)
     {
@@ -178,6 +181,8 @@ internal sealed class MainForm : Form
         Add("Pantalla completa", "F11", () => SetFullScreen(!_fullScreen));
         Add("Suspender las otras pestañas ahora", "", async () => await SuspendIdleTabsAsync(TimeSpan.Zero));
         Add("Borrar datos de navegación…", "", async () => await ClearDataAsync());
+        _menu.Items.Add(new ToolStripSeparator());
+        Add("Buscar actualizaciones", "", async () => await CheckForUpdatesAsync(silent: false));
     }
 
     private string ThemeFile => Path.Combine(_folder, "tema.txt");
@@ -292,6 +297,59 @@ internal sealed class MainForm : Form
 
         _timer.Start();
         await OpenBlankTabAsync();
+
+        // Se comprueba una sola vez, un poco después de arrancar para no retrasar el inicio.
+        await Task.Delay(TimeSpan.FromSeconds(8));
+        if (!IsDisposed) await CheckForUpdatesAsync(silent: true);
+    }
+
+    // silent: la comprobación automática no muestra nada si no hay versión nueva o falla.
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        if (_updating || Updater.CurrentBuild == 0) return;
+
+        _updating = true;
+        try
+        {
+            var update = await Updater.FindAsync();
+            if (IsDisposed) return;
+
+            if (update is null)
+            {
+                if (!silent) MessageBox.Show(this, "Ya tienes la última versión.", "LarpOptimized");
+                return;
+            }
+
+            var answer = MessageBox.Show(this,
+                $"Hay una versión nueva (prueba-{update.Build}). Se descargará, se instalará y el navegador "
+                + "se reiniciará; las pestañas abiertas se cerrarán. ¿Actualizar ahora?",
+                "LarpOptimized", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+
+            silent = false;
+            Text = "Descargando actualización… - LarpOptimized";
+            var installer = await Updater.DownloadAsync(update);
+            if (IsDisposed) return;
+
+            Process.Start(new ProcessStartInfo(installer, "/SILENT /NORESTART /relaunch=1") { UseShellExecute = true });
+            Close();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException
+            or InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException
+            or UnauthorizedAccessException or Win32Exception)
+        {
+            if (silent || IsDisposed) return;
+
+            var reason = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                ? "Las descargas no son públicas todavía."
+                : ex.Message;
+            MessageBox.Show(this, "No se pudo actualizar.\n" + reason, "LarpOptimized");
+            UpdateWindowTitle();
+        }
+        finally
+        {
+            _updating = false;
+        }
     }
 
     private async Task OpenBlankTabAsync()

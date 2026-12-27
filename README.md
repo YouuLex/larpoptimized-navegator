@@ -5,8 +5,10 @@ nah, i'm optimized
 Navegador ligero para Windows 10 y 11 (64 bits), pensado para PC de bajos recursos.
 C#, WinForms y WebView2.
 
-## Versión 0.4
+## Versión 0.5
 
+- Instalador con acceso directo en el escritorio y en el menú Inicio.
+- Actualización desde el menú (requiere que el repositorio sea público).
 - Página de inicio con buscador, favoritos y sitios recientes.
 - Temas de color (Menú → Tema): Claro, Oscuro, Océano, Bosque, Morado y Atardecer.
 - Pestañas con icono y botón de cerrar, barra de direcciones (busca en DuckDuckGo), atrás, adelante, recargar/detener.
@@ -20,6 +22,6 @@ Pendiente: bloqueo de anuncios, modo ahorro, sugerencias al escribir y gestor de
 
 ## Descargar
 
-En **Releases**. Cada subida de cambios crea una *Pre-release* `prueba-N`; usa la de número más alto.
+En **Releases**, la de número `prueba-N` más alto: `LarpOptimized-Setup.exe` (instalador) o `LarpOptimized.exe` (sin instalar).
 
 Para probar la suspensión sin esperar: `LarpOptimized.exe --suspender-segundos=20`
