@@ -15,18 +15,17 @@ internal sealed class MainForm : Form
     private const string StarFilledGlyph = "\uE735";
     private const string DownloadGlyph = "\uE896";
     private const string MenuGlyph = "\uE712";
-    private static readonly Color Field = Color.FromArgb(241, 243, 244);
 
     private readonly List<BrowserTab> _tabs = [];
     private readonly Stack<string> _closed = new();
     private readonly TabStrip _strip;
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Color.White };
+    private TableLayoutPanel? _addressBox;
     private readonly TableLayoutPanel _toolbar = new();
     private readonly TextBox _address = new()
     {
         Anchor = AnchorStyles.Left | AnchorStyles.Right,
         BorderStyle = BorderStyle.None,
-        BackColor = Field,
         PlaceholderText = "Busca o escribe una dirección",
     };
     private readonly Font _iconFont = new("Segoe MDL2 Assets", 11f);
@@ -43,6 +42,7 @@ internal sealed class MainForm : Form
     private readonly string _folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LarpOptimized");
     private DataStore? _store;
+    private Theme _theme = Theme.All[0];
     private CoreWebView2Environment? _environment;
     private BrowserTab? _active;
     private FormWindowState _stateBeforeFullScreen;
@@ -74,7 +74,7 @@ internal sealed class MainForm : Form
         _menuButton = CreateButton(MenuGlyph, "Menú", () => _menu.Show(_menuButton!, 0, _menuButton!.Height));
 
         // Caja redondeada alrededor de la barra de direcciones.
-        var addressBox = new TableLayoutPanel
+        var addressBox = _addressBox = new TableLayoutPanel
         {
             Anchor = AnchorStyles.Left | AnchorStyles.Right,
             Height = 32,
@@ -89,7 +89,6 @@ internal sealed class MainForm : Form
 
         _toolbar.Dock = DockStyle.Top;
         _toolbar.Height = 44;
-        _toolbar.BackColor = Color.White;
         _toolbar.Padding = new Padding(4, 4, 4, 4);
         _toolbar.ColumnCount = 7;
         _toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -109,6 +108,8 @@ internal sealed class MainForm : Form
         PerformLayout();
 
         BuildMenu();
+        var saved = LoadThemeName();
+        ApplyTheme(Theme.All.FirstOrDefault(t => t.Name == saved) ?? Theme.All[0]);
 
         _strip.TabSelected += SelectTab;
         _strip.TabClosed += CloseTab;
@@ -135,11 +136,9 @@ internal sealed class MainForm : Form
             Margin = new Padding(1),
             Anchor = AnchorStyles.None,
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White,
             TabStop = false,
         };
         button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = Field;
         button.Click += (_, _) => click();
         _toolTip.SetToolTip(button, help);
         return button;
@@ -153,7 +152,7 @@ internal sealed class MainForm : Form
         path.AddArc(0, 0, height, height, 90, 180);
         path.AddArc(box.Width - height - 1, 0, height, height, 270, 180);
         path.CloseFigure();
-        using var fill = new SolidBrush(Field);
+        using var fill = new SolidBrush(_theme.Field);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         e.Graphics.FillPath(fill, path);
     }
@@ -170,9 +169,101 @@ internal sealed class MainForm : Form
         Add("Favoritos", "Ctrl+Shift+O", ShowFavorites);
         Add("Descargas", "Ctrl+J", ShowDownloads);
         _menu.Items.Add(new ToolStripSeparator());
+        var themes = new ToolStripMenuItem("Tema");
+        foreach (var theme in Theme.All)
+        {
+            themes.DropDownItems.Add(new ToolStripMenuItem(theme.Name, null, (_, _) => ChooseTheme(theme)));
+        }
+        _menu.Items.Add(themes);
         Add("Pantalla completa", "F11", () => SetFullScreen(!_fullScreen));
         Add("Suspender las otras pestañas ahora", "", async () => await SuspendIdleTabsAsync(TimeSpan.Zero));
         Add("Borrar datos de navegación…", "", async () => await ClearDataAsync());
+    }
+
+    private string ThemeFile => Path.Combine(_folder, "tema.txt");
+
+    private string? LoadThemeName()
+    {
+        try
+        {
+            return File.Exists(ThemeFile) ? File.ReadAllText(ThemeFile).Trim() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void ChooseTheme(Theme theme)
+    {
+        ApplyTheme(theme);
+        try
+        {
+            Directory.CreateDirectory(_folder);
+            File.WriteAllText(ThemeFile, theme.Name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Si no se puede guardar, el tema dura hasta cerrar el navegador.
+        }
+    }
+
+    private void ApplyTheme(Theme theme)
+    {
+        _theme = theme;
+        BackColor = theme.Toolbar;
+        _toolbar.BackColor = theme.Toolbar;
+        _address.BackColor = theme.Field;
+        _address.ForeColor = theme.Text;
+        foreach (var button in _toolbar.Controls.OfType<Button>())
+        {
+            button.BackColor = theme.Toolbar;
+            button.ForeColor = theme.Text;
+            button.FlatAppearance.MouseOverBackColor = theme.Field;
+        }
+
+        _strip.SetTheme(theme);
+        ThemeMenu(_menu, new ToolStripProfessionalRenderer(new MenuColors(theme)));
+        _addressBox?.Invalidate(true);
+        if (IsHandleCreated) theme.ApplyTitleBar(Handle);
+
+        foreach (var tab in _tabs)
+        {
+            ApplyPageTheme(tab);
+        }
+    }
+
+    private void ThemeMenu(ToolStripDropDown menu, ToolStripRenderer renderer)
+    {
+        menu.Renderer = renderer;
+        menu.BackColor = _theme.Toolbar;
+        foreach (var item in menu.Items.OfType<ToolStripMenuItem>())
+        {
+            item.ForeColor = _theme.Text;
+            item.Checked = item.Text == _theme.Name;
+            if (item.HasDropDownItems) ThemeMenu(item.DropDown, renderer);
+        }
+    }
+
+    // Las webs con modo oscuro siguen al tema; la pestaña en blanco toma su color.
+    private void ApplyPageTheme(BrowserTab tab)
+    {
+        var core = tab.View.CoreWebView2;
+        var blank = core is null || core.Source == "about:blank";
+        tab.View.DefaultBackgroundColor = blank ? _theme.Toolbar : Color.White;
+
+        if (core is not null)
+        {
+            core.Profile.PreferredColorScheme = _theme.Dark
+                ? CoreWebView2PreferredColorScheme.Dark
+                : CoreWebView2PreferredColorScheme.Light;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _theme.ApplyTitleBar(Handle);
     }
 
     private async Task StartAsync()
@@ -217,6 +308,7 @@ internal sealed class MainForm : Form
         if (_environment is null) return null;
 
         var tab = new BrowserTab();
+        ApplyPageTheme(tab);
         tab.Changed += () => OnTabChanged(tab);
         _tabs.Add(tab);
         _content.Controls.Add(tab.View);
@@ -246,6 +338,7 @@ internal sealed class MainForm : Form
     {
         // Contraseñas: las guarda cifradas el propio motor, previa confirmación del usuario.
         core.Settings.IsPasswordAutosaveEnabled = true;
+        ApplyPageTheme(tab);
 
         core.DocumentTitleChanged += (_, _) =>
         {
@@ -254,6 +347,7 @@ internal sealed class MainForm : Form
         };
         core.SourceChanged += (_, _) =>
         {
+            ApplyPageTheme(tab);
             if (IsWeb(core.Source)) _store?.AddVisit(core.Source, core.DocumentTitle);
             if (tab == _active) UpdateToolbar();
         };
@@ -433,7 +527,7 @@ internal sealed class MainForm : Form
 
     private void ShowList(string title, IReadOnlyList<Entry> entries, Action<string> remove)
     {
-        using var dialog = new ListDialog(title, entries, remove);
+        using var dialog = new ListDialog(title, entries, remove, _theme);
         var accepted = dialog.ShowDialog(this) == DialogResult.OK;
         UpdateToolbar();
 

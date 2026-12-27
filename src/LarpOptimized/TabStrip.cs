@@ -5,15 +5,11 @@ namespace LarpOptimized;
 // Barra de pestañas dibujada a mano: las pestañas se encogen y cada una tiene su botón de cerrar.
 internal sealed class TabStrip : Control
 {
-    private static readonly Color Background = Color.FromArgb(222, 225, 230);
-    private static readonly Color Hover = Color.FromArgb(235, 237, 240);
-    private static readonly Color Foreground = Color.FromArgb(32, 33, 36);
-    private static readonly Color Muted = Color.FromArgb(110, 115, 122);
-
     private readonly IReadOnlyList<BrowserTab> _tabs;
     private readonly ToolTip _toolTip = new();
     private Point _mouse = new(-1, -1);
     private int _hovered = -1;
+    private Theme _theme = Theme.All[0];
 
     public TabStrip(IReadOnlyList<BrowserTab> tabs)
     {
@@ -23,12 +19,18 @@ internal sealed class TabStrip : Control
         SetStyle(ControlStyles.Selectable, false);
         Dock = DockStyle.Top;
         Height = 38;
-        BackColor = Background;
     }
 
     public event Action<BrowserTab>? TabSelected;
     public event Action<BrowserTab>? TabClosed;
     public event Action? NewTabClicked;
+
+    public void SetTheme(Theme theme)
+    {
+        _theme = theme;
+        BackColor = theme.Strip;
+        Invalidate();
+    }
 
     private int Scaled(int value) => LogicalToDeviceUnits(value);
 
@@ -60,7 +62,7 @@ internal sealed class TabStrip : Control
             if (tab.IsActive || i == _hovered)
             {
                 using var path = RoundedTop(bounds, Scaled(9));
-                using var fill = new SolidBrush(tab.IsActive ? Color.White : Hover);
+                using var fill = new SolidBrush(tab.IsActive ? _theme.Toolbar : _theme.Hover);
                 g.FillPath(fill, path);
             }
 
@@ -80,7 +82,7 @@ internal sealed class TabStrip : Control
                     tab.IsSuspended ? "zZ " + tab.Title : tab.Title,
                     Font,
                     Rectangle.FromLTRB(left, bounds.Top, right, bounds.Bottom),
-                    tab.IsSuspended ? Muted : Foreground,
+                    tab.IsSuspended ? _theme.Muted : _theme.Text,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
 
@@ -97,11 +99,11 @@ internal sealed class TabStrip : Control
     {
         if (bounds.Contains(_mouse))
         {
-            using var fill = new SolidBrush(Color.FromArgb(40, Color.Black));
+            using var fill = new SolidBrush(Color.FromArgb(40, _theme.Text));
             g.FillEllipse(fill, bounds);
         }
 
-        TextRenderer.DrawText(g, text, Font, bounds, Foreground,
+        TextRenderer.DrawText(g, text, Font, bounds, _theme.Text,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
