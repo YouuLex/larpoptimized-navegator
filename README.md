@@ -16,7 +16,6 @@ modo ahorro y video a pantalla completa.
 
 ## Descargar
 
-- Compilación de prueba: pestaña **Actions** → última ejecución → artefacto `LarpOptimized-win-x64`.
-- Versiones publicadas: **Releases** (se crean al subir una etiqueta `v*`).
+En **Releases** (se crean al subir una etiqueta `v*`). Las de prueba aparecen como *Pre-release*.
 
 Para probar la suspensión sin esperar: `LarpOptimized.exe --suspender-segundos=20`
