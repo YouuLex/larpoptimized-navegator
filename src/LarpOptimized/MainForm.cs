@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
@@ -5,95 +6,210 @@ namespace LarpOptimized;
 
 internal sealed class MainForm : Form
 {
-    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill, ShowToolTips = true };
-    private readonly TextBox _address = new() { Anchor = AnchorStyles.Left | AnchorStyles.Right };
-    private readonly Button _back = CreateButton("←");
-    private readonly Button _forward = CreateButton("→");
-    private readonly Button _reload = CreateButton("⟳");
-    private readonly Button _newTab = CreateButton("+");
-    private readonly Button _closeTab = CreateButton("✕");
-    private readonly System.Windows.Forms.Timer _suspendTimer = new() { Interval = 5000 };
+    // Glifos de la fuente de iconos incluida en Windows 10 y 11.
+    private const string BackGlyph = "\uE72B";
+    private const string ForwardGlyph = "\uE72A";
+    private const string ReloadGlyph = "\uE72C";
+    private const string StopGlyph = "\uE711";
+    private const string StarGlyph = "\uE734";
+    private const string StarFilledGlyph = "\uE735";
+    private const string DownloadGlyph = "\uE896";
+    private const string MenuGlyph = "\uE712";
+    private static readonly Color Field = Color.FromArgb(241, 243, 244);
+
+    private readonly List<BrowserTab> _tabs = [];
+    private readonly Stack<string> _closed = new();
+    private readonly TabStrip _strip;
+    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Color.White };
+    private readonly TableLayoutPanel _toolbar = new();
+    private readonly TextBox _address = new()
+    {
+        Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        BorderStyle = BorderStyle.None,
+        BackColor = Field,
+        PlaceholderText = "Busca o escribe una dirección",
+    };
+    private readonly Font _iconFont = new("Segoe MDL2 Assets", 11f);
+    private readonly Button _back;
+    private readonly Button _forward;
+    private readonly Button _reload;
+    private readonly Button _star;
+    private readonly Button _downloads;
+    private readonly Button _menuButton;
+    private readonly ContextMenuStrip _menu = new();
+    private readonly ToolTip _toolTip = new();
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 5000 };
     private readonly TimeSpan _suspendDelay;
+    private readonly string _folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LarpOptimized");
+    private DataStore? _store;
     private CoreWebView2Environment? _environment;
+    private BrowserTab? _active;
+    private FormWindowState _stateBeforeFullScreen;
+    private bool _fullScreen;
     private bool _engineFailed;
 
     public MainForm(TimeSpan suspendDelay)
     {
         _suspendDelay = suspendDelay;
 
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = new Font("Segoe UI", 9.5f);
         Text = "LarpOptimized";
+        ClientSize = new Size(1100, 700);
+        StartPosition = FormStartPosition.CenterScreen;
         using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("logo.ico"))
         {
             if (icon is not null) Icon = new Icon(icon);
         }
 
-        ClientSize = new Size(1100, 700);
-        StartPosition = FormStartPosition.CenterScreen;
+        _strip = new TabStrip(_tabs);
+        _back = CreateButton(BackGlyph, "Atrás (Alt+←)", () => Core?.GoBack());
+        _forward = CreateButton(ForwardGlyph, "Adelante (Alt+→)", () => Core?.GoForward());
+        _reload = CreateButton(ReloadGlyph, "Recargar (F5)", ReloadOrStop);
+        _star = CreateButton(StarGlyph, "Guardar en favoritos (Ctrl+D)", ToggleFavorite);
+        _downloads = CreateButton(DownloadGlyph, "Descargas (Ctrl+J)", ShowDownloads);
+        _menuButton = CreateButton(MenuGlyph, "Menú", () => _menu.Show(_menuButton!, 0, _menuButton!.Height));
 
-        var toolbar = new TableLayoutPanel
+        // Caja redondeada alrededor de la barra de direcciones.
+        var addressBox = new TableLayoutPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            ColumnCount = 6,
-            RowCount = 1,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            Height = 32,
+            ColumnCount = 1,
+            Padding = new Padding(12, 0, 12, 0),
         };
-        for (var column = 0; column < 6; column++)
+        addressBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        addressBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        addressBox.Controls.Add(_address);
+        addressBox.Paint += PaintAddressBox;
+        addressBox.Resize += (_, _) => addressBox.Invalidate();
+
+        _toolbar.Dock = DockStyle.Top;
+        _toolbar.Height = 44;
+        _toolbar.BackColor = Color.White;
+        _toolbar.Padding = new Padding(4, 4, 4, 4);
+        _toolbar.ColumnCount = 7;
+        _toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        for (var column = 0; column < 7; column++)
         {
-            toolbar.ColumnStyles.Add(column == 3
+            _toolbar.ColumnStyles.Add(column == 3
                 ? new ColumnStyle(SizeType.Percent, 100)
                 : new ColumnStyle(SizeType.AutoSize));
         }
-        toolbar.Controls.AddRange([_back, _forward, _reload, _address, _newTab, _closeTab]);
+        _toolbar.Controls.AddRange([_back, _forward, _reload, addressBox, _star, _downloads, _menuButton]);
 
-        Controls.Add(_tabs);
-        Controls.Add(toolbar);
+        // El orden importa: el último añadido queda arriba del todo.
+        Controls.Add(_content);
+        Controls.Add(_toolbar);
+        Controls.Add(_strip);
+        ResumeLayout(false);
+        PerformLayout();
 
-        _back.Click += (_, _) => ActiveTab?.View.CoreWebView2?.GoBack();
-        _forward.Click += (_, _) => ActiveTab?.View.CoreWebView2?.GoForward();
-        _reload.Click += (_, _) => ActiveTab?.View.CoreWebView2?.Reload();
-        _newTab.Click += async (_, _) => await OpenBlankTabAsync();
-        _closeTab.Click += (_, _) => CloseActiveTab();
+        BuildMenu();
+
+        _strip.TabSelected += SelectTab;
+        _strip.TabClosed += CloseTab;
+        _strip.NewTabClicked += async () => await OpenBlankTabAsync();
         _address.KeyDown += OnAddressKeyDown;
-        _tabs.SelectedIndexChanged += (_, _) => ShowSelectedTab();
-        _tabs.MouseUp += OnTabsMouseUp;
-        _suspendTimer.Tick += async (_, _) => await SuspendIdleTabsAsync();
+        _timer.Tick += async (_, _) =>
+        {
+            _store?.SaveHistory();
+            await SuspendIdleTabsAsync(_suspendDelay);
+        };
         Shown += async (_, _) => await StartAsync();
+        FormClosing += (_, _) => _store?.SaveHistory();
     }
 
-    private BrowserTab? ActiveTab => _tabs.SelectedTab as BrowserTab;
+    private CoreWebView2? Core => _active?.View.CoreWebView2;
 
-    private static Button CreateButton(string text) =>
-        new() { Text = text, AutoSize = true, MinimumSize = new Size(36, 0), TabStop = false };
+    private Button CreateButton(string glyph, string help, Action click)
+    {
+        var button = new Button
+        {
+            Text = glyph,
+            Font = _iconFont,
+            Size = new Size(34, 32),
+            Margin = new Padding(1),
+            Anchor = AnchorStyles.None,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.White,
+            TabStop = false,
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = Field;
+        button.Click += (_, _) => click();
+        _toolTip.SetToolTip(button, help);
+        return button;
+    }
+
+    private void PaintAddressBox(object? sender, PaintEventArgs e)
+    {
+        var box = (Control)sender!;
+        var height = box.Height - 1;
+        using var path = new GraphicsPath();
+        path.AddArc(0, 0, height, height, 90, 180);
+        path.AddArc(box.Width - height - 1, 0, height, height, 270, 180);
+        path.CloseFigure();
+        using var fill = new SolidBrush(Field);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.FillPath(fill, path);
+    }
+
+    private void BuildMenu()
+    {
+        void Add(string text, string keys, Action action) =>
+            _menu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => action()) { ShortcutKeyDisplayString = keys });
+
+        Add("Nueva pestaña", "Ctrl+T", async () => await OpenBlankTabAsync());
+        Add("Reabrir pestaña cerrada", "Ctrl+Shift+T", async () => await ReopenTabAsync());
+        _menu.Items.Add(new ToolStripSeparator());
+        Add("Historial", "Ctrl+H", ShowHistory);
+        Add("Favoritos", "Ctrl+Shift+O", ShowFavorites);
+        Add("Descargas", "Ctrl+J", ShowDownloads);
+        _menu.Items.Add(new ToolStripSeparator());
+        Add("Pantalla completa", "F11", () => SetFullScreen(!_fullScreen));
+        Add("Suspender las otras pestañas ahora", "", async () => await SuspendIdleTabsAsync(TimeSpan.Zero));
+        Add("Borrar datos de navegación…", "", async () => await ClearDataAsync());
+    }
 
     private async Task StartAsync()
     {
         try
         {
             // La carpeta junto al .exe puede no permitir escritura, así que se usa AppData.
-            var userData = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "LarpOptimized",
-                "WebView2");
-            _environment = await CoreWebView2Environment.CreateAsync(userDataFolder: userData);
+            _store = new DataStore(_folder);
+            _environment = await CoreWebView2Environment.CreateAsync(
+                userDataFolder: Path.Combine(_folder, "WebView2"));
         }
         catch (Exception ex)
         {
             var message = ex is WebView2RuntimeNotFoundException
                 ? "Falta Microsoft Edge WebView2 Runtime. Instálalo desde:\nhttps://developer.microsoft.com/microsoft-edge/webview2/"
-                : "No se pudo iniciar el motor del navegador:\n" + ex.Message;
-            MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                : "No se pudo iniciar el navegador:\n" + ex.Message;
+            MessageBox.Show(this, message, "LarpOptimized", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Close();
             return;
         }
 
-        _suspendTimer.Start();
+        _timer.Start();
         await OpenBlankTabAsync();
     }
 
     private async Task OpenBlankTabAsync()
     {
         var tab = await OpenTabAsync();
-        if (tab is not null && tab == ActiveTab) FocusAddressBar();
+        if (tab is not null && tab == _active) FocusAddressBar();
+    }
+
+    private async Task ReopenTabAsync()
+    {
+        if (!_closed.TryPop(out var url)) return;
+
+        var tab = await OpenTabAsync();
+        tab?.View.CoreWebView2.Navigate(url);
     }
 
     private async Task<BrowserTab?> OpenTabAsync()
@@ -101,9 +217,10 @@ internal sealed class MainForm : Form
         if (_environment is null) return null;
 
         var tab = new BrowserTab();
-        _tabs.TabPages.Add(tab);
-        _tabs.SelectedTab = tab;
-        ShowSelectedTab();
+        tab.Changed += () => OnTabChanged(tab);
+        _tabs.Add(tab);
+        _content.Controls.Add(tab.View);
+        SelectTab(tab);
 
         try
         {
@@ -111,24 +228,51 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            if (tab.IsDisposed) return null; // Se cerró mientras cargaba.
+            if (tab.IsClosed) return null; // Se cerró mientras cargaba.
 
-            MessageBox.Show(this, "No se pudo abrir la pestaña:\n" + ex.Message, Text);
+            MessageBox.Show(this, "No se pudo abrir la pestaña:\n" + ex.Message, "LarpOptimized");
             CloseTab(tab);
             return null;
         }
 
-        if (tab.IsDisposed) return null;
+        if (tab.IsClosed) return null;
 
         Subscribe(tab, tab.View.CoreWebView2);
+        if (tab == _active) UpdateToolbar();
         return tab;
     }
 
     private void Subscribe(BrowserTab tab, CoreWebView2 core)
     {
-        core.DocumentTitleChanged += (_, _) => tab.SetTitle(core.DocumentTitle);
-        core.SourceChanged += (_, _) => { if (tab == ActiveTab) UpdateToolbar(); };
-        core.HistoryChanged += (_, _) => { if (tab == ActiveTab) UpdateToolbar(); };
+        // Contraseñas: las guarda cifradas el propio motor, previa confirmación del usuario.
+        core.Settings.IsPasswordAutosaveEnabled = true;
+
+        core.DocumentTitleChanged += (_, _) =>
+        {
+            tab.SetTitle(core.DocumentTitle);
+            if (IsWeb(core.Source)) _store?.SetTitle(core.Source, core.DocumentTitle);
+        };
+        core.SourceChanged += (_, _) =>
+        {
+            if (IsWeb(core.Source)) _store?.AddVisit(core.Source, core.DocumentTitle);
+            if (tab == _active) UpdateToolbar();
+        };
+        core.HistoryChanged += (_, _) => { if (tab == _active) UpdateToolbar(); };
+        core.NavigationStarting += (_, _) =>
+        {
+            tab.IsLoading = true;
+            if (tab == _active) UpdateToolbar();
+        };
+        core.NavigationCompleted += (_, _) =>
+        {
+            tab.IsLoading = false;
+            if (tab == _active) UpdateToolbar();
+        };
+        core.FaviconChanged += async (_, _) => await LoadIconAsync(tab, core);
+        core.ContainsFullScreenElementChanged += (_, _) =>
+        {
+            if (tab == _active) SetFullScreen(core.ContainsFullScreenElement);
+        };
         core.WindowCloseRequested += (_, _) => BeginInvoke(() => CloseTab(tab));
         core.NewWindowRequested += OnNewWindowRequested;
         core.ProcessFailed += (_, e) =>
@@ -137,6 +281,26 @@ internal sealed class MainForm : Form
             BeginInvoke(() => OnProcessFailed(tab, kind));
         };
         tab.View.KeyDown += (_, e) => e.Handled = HandleShortcut(e.KeyData);
+    }
+
+    private static bool IsWeb(string url) =>
+        url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+        || url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task LoadIconAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        try
+        {
+            using var stream = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
+            if (tab.IsClosed) return;
+
+            using var image = Image.FromStream(stream);
+            tab.SetIcon(new Bitmap(image));
+        }
+        catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
+        {
+            if (!tab.IsClosed) tab.SetIcon(null); // La página no tiene icono.
+        }
     }
 
     // Los enlaces y ventanas emergentes se abren como pestañas.
@@ -159,68 +323,169 @@ internal sealed class MainForm : Form
             if (_engineFailed) return;
 
             _engineFailed = true;
-            _suspendTimer.Stop();
-            MessageBox.Show(this, "El motor del navegador se cerró. LarpOptimized se va a reiniciar.", Text);
+            _timer.Stop();
+            _store?.SaveHistory();
+            MessageBox.Show(this, "El motor del navegador se cerró. LarpOptimized se va a reiniciar.", "LarpOptimized");
             Application.Restart();
         }
-        else if (kind == CoreWebView2ProcessFailedKind.RenderProcessExited && !tab.IsDisposed)
+        else if (kind == CoreWebView2ProcessFailedKind.RenderProcessExited && !tab.IsClosed)
         {
             tab.SetTitle("La página falló, recárgala");
         }
     }
 
-    private void CloseActiveTab()
+    private void SelectTab(BrowserTab tab)
     {
-        if (ActiveTab is { } tab) CloseTab(tab);
+        if (_active != tab) SetFullScreen(false);
+
+        _active = tab;
+        foreach (var other in _tabs)
+        {
+            if (other != tab) other.Deactivate();
+        }
+
+        tab.Activate();
+        _strip.Invalidate();
+        UpdateToolbar();
+    }
+
+    private void OnTabChanged(BrowserTab tab)
+    {
+        _strip.Invalidate();
+        if (tab == _active) UpdateWindowTitle();
     }
 
     private void CloseTab(BrowserTab tab)
     {
-        var index = _tabs.TabPages.IndexOf(tab);
+        var index = _tabs.IndexOf(tab);
         if (index < 0) return;
 
-        if (_tabs.TabPages.Count == 1)
+        if (_tabs.Count == 1)
         {
             Close();
             return;
         }
 
-        if (tab == ActiveTab) _tabs.SelectedIndex = index == 0 ? 1 : index - 1;
-        _tabs.TabPages.Remove(tab);
+        if (tab.View.CoreWebView2?.Source is { } url && IsWeb(url)) _closed.Push(url);
+        if (tab == _active) SelectTab(_tabs[index == 0 ? 1 : index - 1]);
+
+        _tabs.Remove(tab);
+        _content.Controls.Remove(tab.View);
         tab.Dispose();
-        ShowSelectedTab();
+        _strip.Invalidate();
     }
 
-    private void ShowSelectedTab()
+    private void CycleTab(int step)
     {
-        var selected = ActiveTab;
-        foreach (BrowserTab tab in _tabs.TabPages)
-        {
-            if (tab != selected) tab.Deactivate();
-        }
+        if (_active is null) return;
 
-        selected?.Activate();
-        UpdateToolbar();
+        SelectTab(_tabs[(_tabs.IndexOf(_active) + step + _tabs.Count) % _tabs.Count]);
     }
+
+    private void UpdateWindowTitle() =>
+        Text = _active is null ? "LarpOptimized" : _active.Title + " - LarpOptimized";
 
     private void UpdateToolbar()
     {
-        var core = ActiveTab?.View.CoreWebView2;
+        var core = Core;
+        var url = core is null || core.Source == "about:blank" ? "" : core.Source;
+        var favorite = _store?.IsFavorite(url) == true;
+
         _back.Enabled = core?.CanGoBack == true;
         _forward.Enabled = core?.CanGoForward == true;
         _reload.Enabled = core is not null;
-        _address.Text = core is null || core.Source == "about:blank" ? "" : core.Source;
+        _reload.Text = _active?.IsLoading == true ? StopGlyph : ReloadGlyph;
+        _downloads.Enabled = core is not null;
+        _star.Enabled = url.Length > 0;
+        _star.Text = favorite ? StarFilledGlyph : StarGlyph;
+        _address.Text = url;
+        UpdateWindowTitle();
     }
 
-    private async Task SuspendIdleTabsAsync()
+    private void ReloadOrStop()
     {
-        foreach (var tab in _tabs.TabPages.OfType<BrowserTab>().ToList())
+        if (_active?.IsLoading == true) Core?.Stop();
+        else Core?.Reload();
+    }
+
+    private void ToggleFavorite()
+    {
+        if (Core is not { } core || core.Source == "about:blank") return;
+
+        _store?.ToggleFavorite(core.Source, core.DocumentTitle);
+        UpdateToolbar();
+    }
+
+    private void ShowDownloads() => Core?.OpenDefaultDownloadDialog();
+
+    private void ShowHistory()
+    {
+        if (_store is { } store) ShowList("Historial", store.History, store.RemoveVisit);
+    }
+
+    private void ShowFavorites()
+    {
+        if (_store is { } store)
         {
-            if (tab.IsDisposed) continue;
+            ShowList("Favoritos", store.Favorites, url => store.ToggleFavorite(url, ""));
+        }
+    }
+
+    private void ShowList(string title, IReadOnlyList<Entry> entries, Action<string> remove)
+    {
+        using var dialog = new ListDialog(title, entries, remove);
+        var accepted = dialog.ShowDialog(this) == DialogResult.OK;
+        UpdateToolbar();
+
+        if (accepted && dialog.SelectedUrl is { } url) Navigate(url);
+    }
+
+    private async Task ClearDataAsync()
+    {
+        if (Core is not { } core) return;
+
+        var answer = MessageBox.Show(this,
+            "Se borrarán el historial, cookies, caché y contraseñas guardadas. Los favoritos se conservan. ¿Continuar?",
+            "LarpOptimized", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes) return;
+
+        await core.Profile.ClearBrowsingDataAsync();
+        _closed.Clear();
+        _store?.ClearHistory();
+    }
+
+    private void SetFullScreen(bool on)
+    {
+        if (on == _fullScreen) return;
+
+        _fullScreen = on;
+        _strip.Visible = !on;
+        _toolbar.Visible = !on;
+
+        if (on)
+        {
+            _stateBeforeFullScreen = WindowState;
+            WindowState = FormWindowState.Normal; // Necesario para que tape la barra de tareas.
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = _stateBeforeFullScreen;
+        }
+    }
+
+    private async Task SuspendIdleTabsAsync(TimeSpan delay)
+    {
+        foreach (var tab in _tabs.ToList())
+        {
+            if (tab.IsClosed) continue;
 
             try
             {
-                await tab.SuspendIfIdleAsync(_suspendDelay);
+                await tab.SuspendIfIdleAsync(delay);
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException)
             {
@@ -229,36 +494,33 @@ internal sealed class MainForm : Form
         }
     }
 
-    private void OnAddressKeyDown(object? sender, KeyEventArgs e)
+    private void Navigate(string url)
     {
-        if (e.KeyCode != Keys.Enter) return;
-
-        e.SuppressKeyPress = true;
-        var core = ActiveTab?.View.CoreWebView2;
-        if (core is null || string.IsNullOrWhiteSpace(_address.Text)) return;
+        if (Core is not { } core) return;
 
         try
         {
-            core.Navigate(AddressParser.ToUrl(_address.Text));
-            ActiveTab?.View.Focus();
+            core.Navigate(url);
+            _active?.View.Focus();
         }
         catch (ArgumentException)
         {
-            MessageBox.Show(this, "Esa dirección no es válida.", Text);
+            MessageBox.Show(this, "Esa dirección no es válida.", "LarpOptimized");
         }
     }
 
-    private void OnTabsMouseUp(object? sender, MouseEventArgs e)
+    private void OnAddressKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Button != MouseButtons.Middle) return;
-
-        for (var i = 0; i < _tabs.TabPages.Count; i++)
+        if (e.KeyCode == Keys.Escape)
         {
-            if (_tabs.GetTabRect(i).Contains(e.Location))
-            {
-                CloseTab((BrowserTab)_tabs.TabPages[i]);
-                return;
-            }
+            e.SuppressKeyPress = true;
+            UpdateToolbar();
+            _address.SelectAll();
+        }
+        else if (e.KeyCode == Keys.Enter)
+        {
+            e.SuppressKeyPress = true;
+            if (!string.IsNullOrWhiteSpace(_address.Text)) Navigate(AddressParser.ToUrl(_address.Text));
         }
     }
 
@@ -273,8 +535,16 @@ internal sealed class MainForm : Form
         Action? action = keys switch
         {
             Keys.Control | Keys.T => async () => await OpenBlankTabAsync(),
-            Keys.Control | Keys.W => CloseActiveTab,
+            Keys.Control | Keys.Shift | Keys.T => async () => await ReopenTabAsync(),
+            Keys.Control | Keys.W => () => { if (_active is { } tab) CloseTab(tab); },
+            Keys.Control | Keys.Tab => () => CycleTab(1),
+            Keys.Control | Keys.Shift | Keys.Tab => () => CycleTab(-1),
             Keys.Control | Keys.L => FocusAddressBar,
+            Keys.Control | Keys.D => ToggleFavorite,
+            Keys.Control | Keys.H => ShowHistory,
+            Keys.Control | Keys.Shift | Keys.O => ShowFavorites,
+            Keys.Control | Keys.J => ShowDownloads,
+            Keys.F11 => () => SetFullScreen(!_fullScreen),
             _ => null,
         };
         if (action is null) return false;
@@ -288,7 +558,14 @@ internal sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _suspendTimer.Dispose();
+        if (disposing)
+        {
+            _timer.Dispose();
+            _menu.Dispose();
+            _toolTip.Dispose();
+            _iconFont.Dispose();
+        }
+
         base.Dispose(disposing);
     }
 }
