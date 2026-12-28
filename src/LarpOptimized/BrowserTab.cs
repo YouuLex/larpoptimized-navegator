@@ -16,9 +16,14 @@ internal sealed class BrowserTab : IDisposable
     public Image? Icon { get; private set; }
     public bool IsActive { get; private set; } = true;
     public bool IsSuspended { get; private set; }
-    public bool IsLoading { get; set; }
-    public bool IsHome { get; set; }
+    public bool IsLoading { get; private set; }
+    public bool IsPlayingAudio { get; private set; }
+    public bool IsMuted { get; private set; }
     public bool IsClosed { get; private set; }
+    public bool IsHome { get; set; }
+    public string PageHost { get; set; } = "";
+    public string? PendingUrl { get; set; }
+    public int Blocked { get; set; }
     public DateTime InactiveSince { get; private set; }
 
     // Avisa a la barra de pestañas de que hay que redibujar.
@@ -37,6 +42,24 @@ internal sealed class BrowserTab : IDisposable
         Changed?.Invoke();
     }
 
+    public void SetLoading(bool loading)
+    {
+        IsLoading = loading;
+        Changed?.Invoke();
+    }
+
+    public void SetAudio(bool playing, bool muted)
+    {
+        IsPlayingAudio = playing;
+        IsMuted = muted;
+        Changed?.Invoke();
+    }
+
+    public void ToggleMute()
+    {
+        if (View.CoreWebView2 is { } core) core.IsMuted = !core.IsMuted;
+    }
+
     public void Activate()
     {
         IsActive = true;
@@ -51,9 +74,7 @@ internal sealed class BrowserTab : IDisposable
 
         IsActive = false;
         InactiveSince = DateTime.UtcNow;
-
-        // Ocultar una vista con sonido puede trabar el vídeo al volver: se deja detrás de la activa.
-        if (View.CoreWebView2?.IsDocumentPlayingAudio != true) View.Visible = false;
+        View.Visible = false; // WebView2 solo permite suspender vistas ocultas.
     }
 
     public async Task SuspendIfIdleAsync(TimeSpan delay)
@@ -66,7 +87,6 @@ internal sealed class BrowserTab : IDisposable
         if (await core.ExecuteScriptAsync(HasStartedMedia) == "true") return;
         if (IsActive || IsClosed) return;
 
-        View.Visible = false; // WebView2 solo permite suspender vistas ocultas.
         if (!await core.TrySuspendAsync() || IsClosed) return;
 
         // El usuario pudo volver a la pestaña mientras se suspendía.

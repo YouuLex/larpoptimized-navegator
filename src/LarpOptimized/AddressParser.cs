@@ -5,9 +5,18 @@ namespace LarpOptimized;
 // Convierte lo escrito en la barra de direcciones en una URL o en una búsqueda.
 internal static class AddressParser
 {
-    private const string SearchUrl = "https://duckduckgo.com/?q=";
+    public static readonly IReadOnlyDictionary<string, string> Engines = new Dictionary<string, string>
+    {
+        ["Google"] = "https://www.google.com/search?q=",
+        ["Bing"] = "https://www.bing.com/search?q=",
+        ["Brave"] = "https://search.brave.com/search?q=",
+        ["DuckDuckGo"] = "https://duckduckgo.com/?q=",
+    };
 
-    public static string ToUrl(string input)
+    public static string Search(string text, string engine) =>
+        Engines.GetValueOrDefault(engine, Engines["Google"]) + Uri.EscapeDataString(text);
+
+    public static string ToUrl(string input, string engine)
     {
         var text = input.Trim();
 
@@ -32,6 +41,6 @@ internal static class AddressParser
             }
         }
 
-        return SearchUrl + Uri.EscapeDataString(text);
+        return Search(text, engine);
     }
 }
