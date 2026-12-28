@@ -1,0 +1,584 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Web.WebView2.Core;
+
+namespace LarpOptimized;
+
+// Menús, atajos y acciones del usuario.
+internal sealed partial class MainForm
+{
+    private readonly ContextMenuStrip _menu = new();
+    private readonly ContextMenuStrip _shieldMenu = new();
+    private readonly ContextMenuStrip _translateMenu = new();
+    private ToolStripMenuItem? _showOriginal;
+    private ToolStripRenderer? _menuRenderer;
+
+    private static ToolStripMenuItem AddItem(
+        ToolStripItemCollection items, string text, string keys, Action action, Func<bool>? isChecked = null)
+    {
+        var item = new ToolStripMenuItem(text, null, (_, _) => action())
+        {
+            ShortcutKeyDisplayString = keys,
+            Tag = isChecked,
+        };
+        items.Add(item);
+        return item;
+    }
+
+    private static ToolStripMenuItem AddSubmenu(ToolStripItemCollection items, string text)
+    {
+        var item = new ToolStripMenuItem(text);
+        items.Add(item);
+        return item;
+    }
+
+    private void BuildMenus()
+    {
+        var items = _menu.Items;
+        AddItem(items, "Nueva pestaña", "Ctrl+T", () => Run(OpenBlankTabAsync));
+        AddItem(items, "Reabrir pestaña cerrada", "Ctrl+Shift+T", () => Run(ReopenTabAsync));
+        items.Add(new ToolStripSeparator());
+        AddItem(items, "Historial", "Ctrl+H", ShowHistory);
+        AddItem(items, "Favoritos", "Ctrl+Shift+O", ShowFavorites);
+        AddItem(items, "Descargas", "Ctrl+J", ShowDownloads);
+        items.Add(new ToolStripSeparator());
+
+        var zoom = AddSubmenu(items, "Zoom").DropDownItems;
+        AddItem(zoom, "Acercar", "Ctrl++", () => Zoom(0.1));
+        AddItem(zoom, "Alejar", "Ctrl+-", () => Zoom(-0.1));
+        AddItem(zoom, "Restablecer", "Ctrl+0", () => Zoom(0));
+        AddItem(items, "Imprimir…", "Ctrl+P", () => Core?.ShowPrintUI());
+        AddItem(items, "Pantalla completa", "F11", () => SetFullScreen(!_fullScreen));
+        items.Add(new ToolStripSeparator());
+
+        var settings = AddSubmenu(items, "Ajustes").DropDownItems;
+        var themes = AddSubmenu(settings, "Tema").DropDownItems;
+        foreach (var theme in Theme.All)
+        {
+            AddItem(themes, theme.Name, "", () => ChooseTheme(theme), () => _theme == theme);
+        }
+
+        var engines = AddSubmenu(settings, "Buscador").DropDownItems;
+        foreach (var engine in AddressParser.Engines.Keys)
+        {
+            AddItem(engines, engine, "", () => ChooseEngine(engine), () => _settings.SearchEngine == engine);
+        }
+
+        var video = AddSubmenu(settings, "Video (si se congela)").DropDownItems;
+        foreach (var mode in Settings.VideoModes.Keys)
+        {
+            AddItem(video, mode, "", () => ChooseVideoMode(mode), () => _settings.VideoMode == mode);
+        }
+
+        AddItem(settings, "Modo ahorro (suspender tras 1 minuto)", "", ToggleBatterySaver, () => _settings.BatterySaver);
+        AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
+        settings.Add(new ToolStripSeparator());
+        AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
+
+        items.Add(new ToolStripSeparator());
+        AddItem(items, "Buscar actualizaciones", "", () => Run(() => CheckForUpdatesAsync(silent: false)));
+        AddItem(items, "Acerca de LarpOptimized", "", ShowAbout);
+
+        foreach (var (code, name) in Translator.Languages)
+        {
+            AddItem(_translateMenu.Items, "Traducir al " + name.ToLowerInvariant(), "", () => Translate(code));
+        }
+
+        _translateMenu.Items.Add(new ToolStripSeparator());
+        _showOriginal = AddItem(_translateMenu.Items, "Ver original", "", ShowOriginal);
+    }
+
+    private static void RefreshChecks(ToolStripItemCollection items)
+    {
+        foreach (var item in items.OfType<ToolStripMenuItem>())
+        {
+            if (item.Tag is Func<bool> isChecked) item.Checked = isChecked();
+            RefreshChecks(item.DropDownItems);
+        }
+    }
+
+    private static void ShowUnder(ContextMenuStrip menu, Control button) =>
+        menu.Show(button, new Point(button.Width, button.Height), ToolStripDropDownDirection.BelowLeft);
+
+    private void ShowMenu()
+    {
+        RefreshChecks(_menu.Items);
+        ShowUnder(_menu, _menuButton);
+    }
+
+    private void ShowTranslateMenu()
+    {
+        var url = Core?.Source ?? "";
+        foreach (ToolStripItem item in _translateMenu.Items) item.Enabled = IsWeb(url);
+        if (_showOriginal is not null) _showOriginal.Enabled = Translator.IsTranslated(url);
+        ShowUnder(_translateMenu, _translate);
+    }
+
+    // Se reconstruye cada vez porque depende de la página que se está viendo.
+    private void ShowShieldMenu()
+    {
+        while (_shieldMenu.Items.Count > 0) _shieldMenu.Items[0].Dispose();
+
+        var items = _shieldMenu.Items;
+        items.Add(new ToolStripMenuItem($"Bloqueados en esta página: {_active?.Blocked ?? 0}") { Enabled = false });
+        items.Add(new ToolStripMenuItem($"Bloqueados en total: {_settings.BlockedTotal:N0}") { Enabled = false });
+        items.Add(new ToolStripSeparator());
+        AddItem(items, "Bloquear anuncios y rastreadores", "", ToggleAdBlock, () => _settings.BlockAds);
+
+        var site = AdBlocker.Site(_active?.PageHost ?? "");
+        if (_settings.BlockAds && site.Length > 0 && _active?.IsHome != true)
+        {
+            AddItem(items, "Permitir anuncios en " + site, "", () => ToggleAllowedSite(site),
+                () => _settings.AllowedSites.Contains(site));
+        }
+
+        if (_menuRenderer is not null) ThemeMenu(_shieldMenu, _menuRenderer);
+        RefreshChecks(items);
+        ShowUnder(_shieldMenu, _shield);
+    }
+
+    private void SaveSettings()
+    {
+        _settings.Save(_folder);
+        _settingsChanged = false;
+    }
+
+    private void ToggleAdBlock()
+    {
+        _settings.BlockAds = !_settings.BlockAds;
+        SaveSettings();
+        foreach (var tab in _tabs)
+        {
+            if (tab.View.CoreWebView2 is { } core) ApplyProtection(core);
+        }
+
+        Core?.Reload();
+    }
+
+    private void ToggleAllowedSite(string site)
+    {
+        if (!_settings.AllowedSites.Remove(site)) _settings.AllowedSites.Add(site);
+        SaveSettings();
+        Core?.Reload();
+    }
+
+    private void ToggleBatterySaver()
+    {
+        _settings.BatterySaver = !_settings.BatterySaver;
+        SaveSettings();
+    }
+
+    private void ChooseEngine(string engine)
+    {
+        _settings.SearchEngine = engine;
+        SaveSettings();
+        RefreshHome();
+    }
+
+    private void ChooseVideoMode(string mode)
+    {
+        if (_settings.VideoMode == mode) return;
+
+        _settings.VideoMode = mode;
+        SaveSettings();
+        MessageBox.Show(this, "Se aplicará cuando cierres el navegador y lo vuelvas a abrir.", "LarpOptimized");
+    }
+
+    private void ChooseTheme(Theme theme)
+    {
+        _settings.Theme = theme.Name;
+        SaveSettings();
+        ApplyTheme(theme);
+    }
+
+    private void ApplyTheme(Theme theme)
+    {
+        _theme = theme;
+        var previous = Icon;
+        Icon = theme.CreateIcon(); // El icono del .exe y del escritorio no cambia.
+        if (_themeIcon) previous?.Dispose(); // Nunca se libera el icono por defecto de Windows.
+        _themeIcon = true;
+
+        BackColor = _content.BackColor = _toolbar.BackColor = theme.Toolbar;
+        _address.BackColor = _security.BackColor = theme.Field;
+        _address.ForeColor = theme.Text;
+        foreach (var button in new[] { _back, _forward, _reload, _home, _shield, _translate, _downloads, _menuButton })
+        {
+            button.BackColor = theme.Toolbar;
+            button.ForeColor = theme.Text;
+            button.FlatAppearance.MouseOverBackColor = theme.Field;
+        }
+
+        _star.BackColor = theme.Field;
+        _star.FlatAppearance.MouseOverBackColor = theme.Hover;
+
+        _strip.SetTheme(theme);
+        _menuRenderer = new ToolStripProfessionalRenderer(new MenuColors(theme));
+        ThemeMenu(_menu, _menuRenderer);
+        ThemeMenu(_translateMenu, _menuRenderer);
+        _addressBox.Invalidate(true);
+        _toolbar.Invalidate();
+        if (IsHandleCreated) theme.ApplyTitleBar(Handle);
+
+        foreach (var tab in _tabs)
+        {
+            ApplyPageTheme(tab);
+        }
+
+        UpdateToolbar();
+    }
+
+    private void ThemeMenu(ToolStripDropDown menu, ToolStripRenderer renderer)
+    {
+        menu.Renderer = renderer;
+        menu.BackColor = _theme.Toolbar;
+        foreach (var item in menu.Items.OfType<ToolStripMenuItem>())
+        {
+            item.ForeColor = _theme.Text;
+            if (item.HasDropDownItems) ThemeMenu(item.DropDown, renderer);
+        }
+    }
+
+    // Las webs con modo oscuro siguen al tema; la pestaña en blanco toma su color.
+    private void ApplyPageTheme(BrowserTab tab)
+    {
+        var core = tab.View.CoreWebView2;
+        var blank = core is null || core.Source == "about:blank";
+        tab.View.DefaultBackgroundColor = blank ? _theme.Toolbar : Color.White;
+        if (core is null) return;
+
+        core.Profile.PreferredColorScheme = _theme.Dark
+            ? CoreWebView2PreferredColorScheme.Dark
+            : CoreWebView2PreferredColorScheme.Light;
+
+        if (tab.IsHome && blank && !tab.IsSuspended)
+        {
+            _ = core.ExecuteScriptAsync($"document.documentElement.style.cssText='{HomePage.Variables(_theme)}'");
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        _theme.ApplyTitleBar(Handle);
+    }
+
+    // Otra copia del programa pide que se muestre esta.
+    protected override void WndProc(ref Message m)
+    {
+        if (_showMessage != 0 && m.Msg == _showMessage)
+        {
+            if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9 /* restaurar */);
+            Activate();
+            Run(OpenBlankTabAsync);
+        }
+
+        base.WndProc(ref m);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr window, int command);
+
+    private void UpdateWindowTitle() =>
+        Text = _active is null ? "LarpOptimized" : _active.Title + " - LarpOptimized";
+
+    private void UpdateToolbar()
+    {
+        var core = Core;
+        var url = core is null || core.Source == "about:blank" ? "" : core.Source;
+        var favorite = _store?.IsFavorite(url) == true;
+
+        _back.Enabled = core?.CanGoBack == true;
+        _forward.Enabled = core?.CanGoForward == true;
+        _reload.Enabled = _home.Enabled = _downloads.Enabled = core is not null;
+        _reload.Text = _active?.IsLoading == true ? StopGlyph : ReloadGlyph;
+        _star.Enabled = url.Length > 0;
+        _star.Text = favorite ? StarFilledGlyph : StarGlyph;
+        _star.ForeColor = favorite ? _theme.Logo : _theme.Text;
+        _translate.ForeColor = Translator.IsTranslated(url) ? _theme.Logo : _theme.Text;
+        _shield.Invalidate();
+        UpdateSecurity(url);
+
+        // No se pisa lo que se está escribiendo mientras la página carga.
+        if (!(_address.Focused && _address.Modified)) _address.Text = url;
+        UpdateWindowTitle();
+    }
+
+    private void UpdateSecurity(string url)
+    {
+        var (glyph, color, help) = url switch
+        {
+            "" => (SearchGlyph, _theme.Muted, "Busca o escribe una dirección"),
+            _ when url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) =>
+                (LockGlyph, _theme.Muted, "Conexión cifrada"),
+            _ when url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) =>
+                (WarningGlyph, Color.FromArgb(234, 134, 0), "Conexión no segura: no escribas contraseñas"),
+            _ => (PageGlyph, _theme.Muted, "Archivo de este equipo"),
+        };
+        _security.Text = glyph;
+        _security.ForeColor = color;
+        _toolTip.SetToolTip(_security, help);
+    }
+
+    private void ShowHome(BrowserTab tab) =>
+        tab.View.CoreWebView2?.NavigateToString(HomePage.Build(
+            _theme,
+            _settings.SearchEngine,
+            _settings.BlockAds ? _settings.BlockedTotal : 0,
+            _store?.Favorites ?? [],
+            _store?.History ?? []));
+
+    private void GoHome()
+    {
+        if (_active is { } tab) ShowHome(tab);
+    }
+
+    private void RefreshHome()
+    {
+        if (_active is { IsHome: true } tab && tab.View.CoreWebView2?.Source == "about:blank") ShowHome(tab);
+    }
+
+    private void ReloadOrStop()
+    {
+        if (_active?.IsLoading == true) Core?.Stop();
+        else Core?.Reload();
+    }
+
+    private void Zoom(double step)
+    {
+        if (_active is not { } tab) return;
+
+        tab.View.ZoomFactor = step == 0 ? 1 : Math.Clamp(tab.View.ZoomFactor + step, 0.3, 3);
+    }
+
+    private void Translate(string language)
+    {
+        if (Core is { } core && IsWeb(core.Source)) Navigate(Translator.Url(core.Source, language));
+    }
+
+    private void ShowOriginal()
+    {
+        if (Core is { } core && Translator.IsTranslated(core.Source)) Navigate(Translator.Original(core.Source));
+    }
+
+    private void ToggleFavorite()
+    {
+        if (Core is not { } core || core.Source == "about:blank") return;
+
+        _store?.ToggleFavorite(core.Source, core.DocumentTitle);
+        UpdateToolbar();
+    }
+
+    private void ShowDownloads() => Core?.OpenDefaultDownloadDialog();
+
+    private void ShowHistory()
+    {
+        if (_store is { } store) ShowList("Historial", store.History, store.RemoveVisit);
+    }
+
+    private void ShowFavorites()
+    {
+        if (_store is { } store)
+        {
+            ShowList("Favoritos", store.Favorites, url => store.ToggleFavorite(url, ""));
+        }
+    }
+
+    private void ShowList(string title, IReadOnlyList<Entry> entries, Action<string> remove)
+    {
+        using var dialog = new ListDialog(title, entries, remove, _theme) { Icon = Icon };
+        var accepted = dialog.ShowDialog(this) == DialogResult.OK;
+        UpdateToolbar();
+
+        if (accepted && dialog.SelectedUrl is { } url) Navigate(url);
+        else RefreshHome();
+    }
+
+    private void ShowAbout() =>
+        MessageBox.Show(this,
+            $"LarpOptimized {typeof(MainForm).Assembly.GetName().Version?.ToString(3)}\n"
+            + $"Motor: WebView2 {_environment?.BrowserVersionString}\n\n"
+            + "Navegador ligero para Windows 10 y 11.",
+            "Acerca de LarpOptimized");
+
+    private async Task ClearDataAsync()
+    {
+        if (Core is not { } core) return;
+
+        var answer = MessageBox.Show(this,
+            "Se borrarán el historial, cookies, caché y contraseñas guardadas. Los favoritos se conservan. ¿Continuar?",
+            "LarpOptimized", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+        if (answer != DialogResult.Yes) return;
+
+        await core.Profile.ClearBrowsingDataAsync();
+        _closed.Clear();
+        _store?.ClearHistory();
+        RefreshHome();
+    }
+
+    private void SetFullScreen(bool on)
+    {
+        if (on == _fullScreen) return;
+
+        _fullScreen = on;
+        _strip.Visible = !on;
+        _toolbar.Visible = !on;
+
+        if (on)
+        {
+            _stateBeforeFullScreen = WindowState;
+            WindowState = FormWindowState.Normal; // Necesario para que tape la barra de tareas.
+            FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+        }
+        else
+        {
+            WindowState = FormWindowState.Normal;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            WindowState = _stateBeforeFullScreen;
+        }
+    }
+
+    private void Navigate(string url)
+    {
+        if (_active is { } tab) TryNavigate(tab, url);
+    }
+
+    private void TryNavigate(BrowserTab tab, string url)
+    {
+        if (tab.View.CoreWebView2 is not { } core)
+        {
+            tab.PendingUrl = url; // La pestaña aún está arrancando.
+            return;
+        }
+
+        try
+        {
+            core.Navigate(url);
+            if (tab == _active) tab.View.Focus();
+        }
+        catch (ArgumentException)
+        {
+            MessageBox.Show(this, "Esa dirección no es válida.", "LarpOptimized");
+        }
+    }
+
+    private void OnAddressKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape)
+        {
+            e.SuppressKeyPress = true;
+            _address.Modified = false;
+            UpdateToolbar();
+            _address.SelectAll();
+        }
+        else if (e.KeyCode == Keys.Enter)
+        {
+            e.SuppressKeyPress = true;
+            var text = _address.Text;
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            _address.Modified = false;
+            Navigate(AddressParser.ToUrl(text, _settings.SearchEngine));
+        }
+    }
+
+    private void FocusAddressBar()
+    {
+        _address.Focus();
+        _address.SelectAll();
+    }
+
+    private bool HandleShortcut(Keys keys)
+    {
+        Action? action = keys switch
+        {
+            Keys.Control | Keys.T => () => Run(OpenBlankTabAsync),
+            Keys.Control | Keys.Shift | Keys.T => () => Run(ReopenTabAsync),
+            Keys.Control | Keys.W => () => { if (_active is { } tab) CloseTab(tab); },
+            Keys.Control | Keys.Tab => () => CycleTab(1),
+            Keys.Control | Keys.Shift | Keys.Tab => () => CycleTab(-1),
+            Keys.Control | Keys.L => FocusAddressBar,
+            Keys.Control | Keys.D => ToggleFavorite,
+            Keys.Control | Keys.H => ShowHistory,
+            Keys.Control | Keys.Shift | Keys.O => ShowFavorites,
+            Keys.Control | Keys.J => ShowDownloads,
+            Keys.Control | Keys.Shift | Keys.Delete => () => Run(ClearDataAsync),
+            Keys.Alt | Keys.F => ShowMenu,
+            Keys.Alt | Keys.Home => GoHome,
+            Keys.F11 => () => SetFullScreen(!_fullScreen),
+            _ => null,
+        };
+        if (action is null) return false;
+
+        BeginInvoke(action); // Evita cerrar una vista desde dentro de su propio evento.
+        return true;
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) =>
+        HandleShortcut(keyData) || base.ProcessCmdKey(ref msg, keyData);
+
+    // Ejecuta una tarea sin que un error inesperado cierre el navegador.
+    private async void Run(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) Errors.Log(ex);
+            else Errors.Report(ex);
+        }
+    }
+
+    // silent: la comprobación automática no muestra nada si no hay versión nueva o falla.
+    private async Task CheckForUpdatesAsync(bool silent)
+    {
+        if (_updating || Updater.CurrentBuild == 0) return;
+
+        _updating = true;
+        try
+        {
+            var update = await Updater.FindAsync();
+            if (IsDisposed) return;
+
+            if (update is null)
+            {
+                if (!silent) MessageBox.Show(this, "Ya tienes la última versión.", "LarpOptimized");
+                return;
+            }
+
+            var answer = MessageBox.Show(this,
+                $"Hay una versión nueva (compilación {update.Build}). Se descargará, se instalará y el navegador "
+                + "se reiniciará; las pestañas abiertas se cerrarán. ¿Actualizar ahora?",
+                "LarpOptimized", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer != DialogResult.Yes) return;
+
+            silent = false;
+            Text = "Descargando actualización… - LarpOptimized";
+            var installer = await Updater.DownloadAsync(update);
+            if (IsDisposed) return;
+
+            Process.Start(new ProcessStartInfo(installer, "/SILENT /NORESTART /relaunch=1") { UseShellExecute = true });
+            Close();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException
+            or InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException
+            or UnauthorizedAccessException or Win32Exception)
+        {
+            if (silent || IsDisposed) return;
+
+            var reason = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+                ? "Las descargas no son públicas todavía."
+                : ex.Message;
+            MessageBox.Show(this, "No se pudo actualizar.\n" + reason, "LarpOptimized");
+            UpdateWindowTitle();
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+}

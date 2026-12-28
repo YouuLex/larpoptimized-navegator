@@ -1,0 +1,64 @@
+using System.Text.Json;
+
+namespace LarpOptimized;
+
+// Preferencias del usuario, guardadas en ajustes.json.
+internal sealed class Settings
+{
+    // Cada modo evita una parte más del dibujado por la tarjeta gráfica.
+    public static readonly IReadOnlyDictionary<string, string> VideoModes = new Dictionary<string, string>
+    {
+        ["Normal"] = "--disable-direct-composition-video-overlays",
+        ["Compatibilidad"] = "--disable-direct-composition",
+        ["Sin aceleración"] = "--disable-gpu",
+    };
+
+    public string? Theme { get; set; }
+    public string SearchEngine { get; set; } = "Google";
+    public string VideoMode { get; set; } = "Normal";
+    public bool BlockAds { get; set; } = true;
+    public bool BatterySaver { get; set; }
+    public long BlockedTotal { get; set; }
+    public List<string> AllowedSites { get; set; } = [];
+
+    private static string FileIn(string folder) => Path.Combine(folder, "ajustes.json");
+
+    public static Settings Load(string folder)
+    {
+        try
+        {
+            if (File.Exists(FileIn(folder)))
+            {
+                var loaded = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FileIn(folder))) ?? new Settings();
+                loaded.AllowedSites ??= [];
+                loaded.SearchEngine ??= "Google";
+                loaded.VideoMode ??= "Normal";
+                return loaded;
+            }
+
+            // Versiones anteriores solo guardaban el tema.
+            var old = Path.Combine(folder, "tema.txt");
+            if (File.Exists(old)) return new Settings { Theme = File.ReadAllText(old).Trim() };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Errors.Log(ex);
+        }
+
+        return new Settings();
+    }
+
+    public void Save(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(FileIn(folder) + ".tmp", JsonSerializer.Serialize(this));
+            File.Move(FileIn(folder) + ".tmp", FileIn(folder), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Errors.Log(ex);
+        }
+    }
+}

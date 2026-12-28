@@ -1,6 +1,7 @@
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace LarpOptimized;
 
@@ -18,6 +19,15 @@ internal sealed record Theme(
         Create("Morado", 0x221A33, 0x392C57, 0x221A33, 0x2E2346, true, 0x7C4DDB, 0xFAF5FF, 0x2A1259),
         Create("Atardecer", 0xFFD0B0, 0xFFF6F0, 0xFFE8DA, 0xFFE0CE, false, 0xDB2777, 0xFFF1F2, 0x500724),
     ];
+
+    // Sin tema elegido se sigue el modo claro u oscuro de Windows.
+    public static Theme Find(string? name) =>
+        All.FirstOrDefault(t => t.Name == name) ?? All[WindowsUsesDarkMode() ? 1 : 0];
+
+    private static bool WindowsUsesDarkMode() =>
+        Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme", 1) is 0;
 
     private static Theme Create(string name, int strip, int toolbar, int field, int hover, bool dark,
         int logo, int mark, int arrow) =>

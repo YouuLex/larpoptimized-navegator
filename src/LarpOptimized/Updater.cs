@@ -11,10 +11,22 @@ internal static class Updater
 {
     private const string Repository = "YouuLex/larpoptimized-navegator";
     private const string AssetName = "LarpOptimized-Setup.exe";
-    private const string TagPrefix = "prueba-";
 
     // Número de compilación que pone GitHub Actions (0 en compilaciones locales).
     public static int CurrentBuild => typeof(Updater).Assembly.GetName().Version?.Build ?? 0;
+
+    // Acepta etiquetas "prueba-N" y versiones "vX.Y.N"; N es el número de compilación.
+    public static int? BuildFromTag(string tag)
+    {
+        if (tag.StartsWith("prueba-", StringComparison.Ordinal) && int.TryParse(tag.AsSpan(7), out var number))
+        {
+            return number;
+        }
+
+        return tag.StartsWith('v') && Version.TryParse(tag.AsSpan(1), out var version) && version.Build >= 0
+            ? version.Build
+            : null;
+    }
 
     public static async Task<Update?> FindAsync()
     {
@@ -26,9 +38,7 @@ internal static class Updater
         foreach (var release in releases.RootElement.EnumerateArray())
         {
             var tag = release.GetProperty("tag_name").GetString() ?? "";
-            if (!tag.StartsWith(TagPrefix, StringComparison.Ordinal)
-                || !int.TryParse(tag.AsSpan(TagPrefix.Length), out var build)
-                || build <= (newest?.Build ?? CurrentBuild))
+            if (BuildFromTag(tag) is not { } build || build <= (newest?.Build ?? CurrentBuild))
             {
                 continue;
             }

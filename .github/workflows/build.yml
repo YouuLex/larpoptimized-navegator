@@ -29,43 +29,16 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:PublishReadyToRun=true
           -p:DebugType=none
-          -p:Version=0.6.${{ github.run_number }}
+          -p:Version=0.9.${{ github.run_number }}
           -o publish
       - name: Crear instalador
         run: |
           choco install innosetup --no-progress -y
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          & $iscc.FullName "/DAppVersion=0.6.$env:GITHUB_RUN_NUMBER" installer\LarpOptimized.iss
+          & $iscc.FullName "/DAppVersion=0.9.$env:GITHUB_RUN_NUMBER" installer\LarpOptimized.iss
           if ($LASTEXITCODE) { throw "Inno Setup falló" }
-      - name: Probar instalación y arranque
-        run: |
-          $setup = Start-Process publish\LarpOptimized-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
-          if ($setup.ExitCode) { throw "El instalador devolvió $($setup.ExitCode)" }
-          $exe = "$env:LOCALAPPDATA\Programs\LarpOptimized\LarpOptimized.exe"
-          $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LarpOptimized.lnk'
-          if (!(Test-Path $exe)) { throw "No se instaló el programa" }
-          if (!(Test-Path $link)) { throw "No se creó el acceso directo del escritorio" }
-          # Arranca con un tema distinto del predeterminado para probar también los temas.
-          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\LarpOptimized" | Out-Null
-          Set-Content "$env:LOCALAPPDATA\LarpOptimized\tema.txt" 'Morado'
-          $app = Start-Process $exe -PassThru
-          Start-Sleep -Seconds 30
-          $app.Refresh()
-          if ($app.HasExited) { throw "El navegador se cerró solo" }
-          Write-Host "Titulo de la ventana: $($app.MainWindowTitle)"
-
-          # Captura de pantalla en el registro, para revisar la interfaz.
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bitmap = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-          [System.Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-          $memory = New-Object System.IO.MemoryStream
-          $bitmap.Save($memory, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-          $text = [Convert]::ToBase64String($memory.ToArray())
-          for ($i = 0; $i -lt $text.Length; $i += 4000) { Write-Host "SHOT:$($text.Substring($i, [Math]::Min(4000, $text.Length - $i)))" }
-
-          $app.Kill($true)
-          if ($app.MainWindowTitle -notlike '* - LarpOptimized') { throw "La ventana no abrió una pestaña" }
+      - name: Probar instalación y funciones
+        run: ./tests/e2e.ps1
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ github.token }}
