@@ -35,6 +35,10 @@ internal sealed partial class MainForm
 
     private void BuildMenus()
     {
+        _menu.Closed += ReturnToPage;
+        _shieldMenu.Closed += ReturnToPage;
+        _translateMenu.Closed += ReturnToPage;
+
         var items = _menu.Items;
         AddItem(items, "Nueva pestaña", "Ctrl+T", () => Run(OpenBlankTabAsync));
         AddItem(items, "Reabrir pestaña cerrada", "Ctrl+Shift+T", () => Run(ReopenTabAsync));
@@ -98,8 +102,26 @@ internal sealed partial class MainForm
         }
     }
 
-    private static void ShowUnder(ContextMenuStrip menu, Control button) =>
+    // El foco sale de la página antes de abrir: si no, las teclas (Esc, flechas) se quedan en la web.
+    private static void ShowUnder(ContextMenuStrip menu, Control button)
+    {
+        button.Focus();
         menu.Show(button, new Point(button.Width, button.Height), ToolStripDropDownDirection.BelowLeft);
+    }
+
+    // Un clic en la página ocurre en otro proceso y WinForms no se entera: se cierran aquí.
+    private void CloseMenus()
+    {
+        _menu.Close();
+        _shieldMenu.Close();
+        _translateMenu.Close();
+    }
+
+    // Al salir de un menú con Esc, el teclado vuelve a la página.
+    private void ReturnToPage(object? sender, ToolStripDropDownClosedEventArgs e)
+    {
+        if (e.CloseReason == ToolStripDropDownCloseReason.Keyboard) _active?.View.Focus();
+    }
 
     private void ShowMenu()
     {
