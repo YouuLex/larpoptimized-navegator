@@ -51,6 +51,7 @@ internal sealed class MainForm : Form
     private bool _fullScreen;
     private bool _engineFailed;
     private bool _updating;
+    private bool _themeIcon;
 
     public MainForm(TimeSpan suspendDelay)
     {
@@ -63,11 +64,6 @@ internal sealed class MainForm : Form
         Text = "LarpOptimized";
         ClientSize = new Size(1100, 700);
         StartPosition = FormStartPosition.CenterScreen;
-        using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("logo.ico"))
-        {
-            if (icon is not null) Icon = new Icon(icon);
-        }
-
         _strip = new TabStrip(_tabs);
         _back = CreateButton(BackGlyph, "Atrás (Alt+←)", () => Core?.GoBack());
         _forward = CreateButton(ForwardGlyph, "Adelante (Alt+→)", () => Core?.GoForward());
@@ -216,6 +212,10 @@ internal sealed class MainForm : Form
     private void ApplyTheme(Theme theme)
     {
         _theme = theme;
+        var previous = Icon;
+        Icon = theme.CreateIcon(); // El icono del .exe y del escritorio no cambia.
+        if (_themeIcon) previous?.Dispose(); // Nunca se libera el icono por defecto de Windows.
+        _themeIcon = true;
         BackColor = theme.Toolbar;
         _toolbar.BackColor = theme.Toolbar;
         _address.BackColor = theme.Field;
@@ -612,7 +612,7 @@ internal sealed class MainForm : Form
 
     private void ShowList(string title, IReadOnlyList<Entry> entries, Action<string> remove)
     {
-        using var dialog = new ListDialog(title, entries, remove, _theme);
+        using var dialog = new ListDialog(title, entries, remove, _theme) { Icon = Icon };
         var accepted = dialog.ShowDialog(this) == DialogResult.OK;
         UpdateToolbar();
 
