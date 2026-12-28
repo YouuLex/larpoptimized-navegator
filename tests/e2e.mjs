@@ -4,9 +4,13 @@ let failed = false;
 const check = (name, ok, detail = '') => { console.log(`E2E ${ok ? 'OK' : 'FALLO'}: ${name} ${detail}`); if (!ok) failed = true; };
 const note = (name, detail) => console.log(`E2E AVISO: ${name} ${detail}`);
 
-const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
-const page = targets.find(t => t.type === 'page');
-if (!page) { console.log('E2E FALLO: no hay página que inspeccionar'); process.exit(1); }
+let page;
+for (let attempt = 0; attempt < 15 && !page; attempt++) {
+  try { page = (await (await fetch('http://127.0.0.1:9222/json')).json()).find(t => t.type === 'page'); }
+  catch { /* El motor todavía no escucha. */ }
+  if (!page) await sleep(2000);
+}
+if (!page) { console.log('E2E FALLO: no se pudo conectar con la pestaña'); process.exit(1); }
 
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });

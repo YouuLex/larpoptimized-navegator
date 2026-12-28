@@ -34,7 +34,12 @@ function TypeKeys($text, $wait) {
     Start-Sleep -Seconds $wait
 }
 
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-allow-origins=*'
+# El equipo de pruebas corre como administrador: el motor ignora las variables de entorno y solo acepta esta clave.
+$policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+New-Item $policy -Force | Out-Null
+foreach ($name in 'LarpOptimized.exe', '*') {
+    New-ItemProperty $policy -Name $name -Value '--remote-debugging-port=9222 --remote-allow-origins=*' -PropertyType String -Force | Out-Null
+}
 $app = Start-Process $exe -ArgumentList '--suspender-segundos=15' -PassThru
 Start-Sleep -Seconds 20
 $app.Refresh()

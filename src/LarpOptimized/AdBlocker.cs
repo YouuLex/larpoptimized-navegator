@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace LarpOptimized;
 
 // Lista corta de redes de publicidad y rastreo. Solo las peticiones a estos dominios
@@ -20,6 +22,9 @@ internal static class AdBlocker
     ];
 
     private static readonly HashSet<string> Blocked = new(Domains, StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> SecondLevel =
+        new(["com", "net", "org", "edu", "gov", "gob", "co", "ac", "mil"], StringComparer.OrdinalIgnoreCase);
 
     // Oculta los huecos de anuncios que quedan en la página (incluidos los de la portada de YouTube).
     public const string HideScript = """
@@ -44,11 +49,15 @@ internal static class AdBlocker
         }
     }
 
-    // Aproximación suficiente del "sitio": las dos últimas partes del dominio.
+    // Aproximación suficiente del "sitio": las dos últimas partes del dominio,
+    // o tres en casos como "ejemplo.com.co", para que una excepción no abarque todo ".com.co".
     public static string Site(string host)
     {
         var parts = host.Split('.');
-        return parts.Length <= 2 ? host : string.Join('.', parts[^2..]);
+        if (parts.Length <= 2 || IPAddress.TryParse(host, out _)) return host;
+
+        var take = parts[^1].Length == 2 && SecondLevel.Contains(parts[^2]) ? 3 : 2;
+        return string.Join('.', parts[^take..]);
     }
 
     public static bool ShouldBlock(string requestUrl, string pageHost) =>

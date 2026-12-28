@@ -5,10 +5,11 @@ namespace LarpOptimized;
 // Preferencias del usuario, guardadas en ajustes.json.
 internal sealed class Settings
 {
-    // Cada modo evita una parte más del dibujado por la tarjeta gráfica.
+    // Cada modo le quita trabajo a la tarjeta gráfica, para descartar fallos de su controlador.
     public static readonly IReadOnlyDictionary<string, string> VideoModes = new Dictionary<string, string>
     {
         ["Normal"] = "--disable-direct-composition-video-overlays",
+        ["Video por software"] = "--disable-direct-composition-video-overlays --disable-accelerated-video-decode",
         ["Compatibilidad"] = "--disable-direct-composition",
         ["Sin aceleración"] = "--disable-gpu",
     };
