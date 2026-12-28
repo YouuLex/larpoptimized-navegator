@@ -162,6 +162,7 @@ internal sealed partial class MainForm
             BeginInvoke(() => OnProcessFailed(tab, kind));
         };
         tab.View.KeyDown += (_, e) => e.Handled = HandleShortcut(e.KeyData);
+        tab.View.GotFocus += (_, _) => CloseMenus();
     }
 
     private void OnNavigationStarting(BrowserTab tab, CoreWebView2 core, CoreWebView2NavigationStartingEventArgs e)

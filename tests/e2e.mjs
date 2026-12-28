@@ -55,8 +55,10 @@ check('un script normal sí carga', await load('https://cdn.jsdelivr.net/npm/jqu
 
 await goto('https://translate.google.com/translate?sl=auto&tl=es&u=https%3A%2F%2Fexample.com%2F');
 const host = await evaluate('location.hostname');
-if (host?.endsWith('.translate.goog')) check('traducción', true, `${host}: ${await evaluate('document.querySelector("h1")?.innerText')}`);
+const text = await evaluate('(document.body?.innerText ?? "").replace(/\\s+/g, " ").slice(0, 160)');
+if (host?.endsWith('.translate.goog')) check('dirección de traducción', true, host);
 else note('traducción', `host=${host}`);
+note('texto de la página traducida', JSON.stringify(text));
 
 const history = (await send('Page.getNavigationHistory')).result;
 const home = history.entries.find(e => e.url.startsWith('data:'));
