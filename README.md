@@ -5,8 +5,9 @@ nah, i'm optimized
 Navegador ligero para Windows 10 y 11 (64 bits), pensado para PC de bajos recursos.
 C#, WinForms y WebView2.
 
-## Versión 0.5
+## Versión 0.6
 
+- El logo de la ventana y de la página de inicio cambia de color con el tema.
 - Instalador con acceso directo en el escritorio y en el menú Inicio.
 - Actualización desde el menú (requiere que el repositorio sea público).
 - Página de inicio con buscador, favoritos y sitios recientes.

@@ -29,13 +29,13 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:PublishReadyToRun=true
           -p:DebugType=none
-          -p:Version=0.5.${{ github.run_number }}
+          -p:Version=0.6.${{ github.run_number }}
           -o publish
       - name: Crear instalador
         run: |
           choco install innosetup --no-progress -y
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          & $iscc.FullName "/DAppVersion=0.5.$env:GITHUB_RUN_NUMBER" installer\LarpOptimized.iss
+          & $iscc.FullName "/DAppVersion=0.6.$env:GITHUB_RUN_NUMBER" installer\LarpOptimized.iss
           if ($LASTEXITCODE) { throw "Inno Setup falló" }
       - name: Probar instalación y arranque
         run: |
@@ -45,6 +45,9 @@ jobs:
           $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LarpOptimized.lnk'
           if (!(Test-Path $exe)) { throw "No se instaló el programa" }
           if (!(Test-Path $link)) { throw "No se creó el acceso directo del escritorio" }
+          # Arranca con un tema distinto del predeterminado para probar también los temas.
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\LarpOptimized" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\LarpOptimized\tema.txt" 'Morado'
           $app = Start-Process $exe -PassThru
           Start-Sleep -Seconds 30
           $app.Refresh()

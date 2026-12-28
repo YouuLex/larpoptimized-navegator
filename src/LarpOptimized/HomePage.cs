@@ -27,7 +27,7 @@ internal static class HomePage
               input { width:100%; max-width:540px; box-sizing:border-box; padding:15px 22px; font:16px 'Segoe UI';
                       border:1px solid transparent; border-radius:30px; outline:none;
                       background:var(--field); color:var(--text); box-shadow:0 4px 18px #0003; }
-              input:focus { border-color:#ea580c; }
+              input:focus { border-color:var(--logo); }
               h2 { font-size:13px; font-weight:600; color:var(--muted); margin:38px 0 12px; }
               nav { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
               a { width:84px; padding:10px 2px; border-radius:12px; text-decoration:none; color:var(--text);
@@ -38,9 +38,9 @@ internal static class HomePage
             </style>
             <main>
               <svg width="72" height="72" viewBox="0 0 256 256" aria-hidden="true">
-                <rect width="256" height="256" rx="56" fill="#ea580c"/>
-                <path d="M84 52v152h112" fill="none" stroke="#fff7ed" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M134 154 188 100M146 90h52v52" fill="none" stroke="#431407" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect width="256" height="256" rx="56" style="fill:var(--logo)"/>
+                <path d="M84 52v152h112" fill="none" style="stroke:var(--mark)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M134 154 188 100M146 90h52v52" fill="none" style="stroke:var(--arrow)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
               <h1>LarpOptimized</h1>
               <form action="https://larpoptimized.invalid/buscar" method="get">
@@ -65,7 +65,8 @@ internal static class HomePage
     // Variables CSS del tema, para poder cambiarlas sin recargar la página.
     public static string Variables(Theme theme) =>
         $"--top:{Hex(theme.Toolbar)};--bottom:{Hex(theme.Strip)};--field:{Hex(theme.Field)};"
-        + $"--text:{Hex(theme.Text)};--muted:{Hex(theme.Muted)}";
+        + $"--text:{Hex(theme.Text)};--muted:{Hex(theme.Muted)};"
+        + $"--logo:{Hex(theme.Logo)};--mark:{Hex(theme.Mark)};--arrow:{Hex(theme.Arrow)}";
 
     private static string Hex(Color color) => $"#{color.R:x2}{color.G:x2}{color.B:x2}";
 
