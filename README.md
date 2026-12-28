@@ -14,7 +14,7 @@ C#, WinForms y WebView2.
 - Suspensión de pestañas inactivas y modo ahorro.
 - Favoritos, historial, descargas, contraseñas, zoom, imprimir, pantalla completa y temas.
 - Instalador y actualización desde el menú (requiere que el repositorio sea público).
-- Si un video se congela: Menú → Ajustes → Video → Compatibilidad o Sin aceleración.
+- Si un video se congela: Menú → Ajustes → Video → Video por software, Compatibilidad o Sin aceleración.
 
 Atajos: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+L, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+J,
 Alt+F (menú), Alt+Inicio, F11.
