@@ -28,6 +28,9 @@ internal sealed class BrowserTab : IDisposable
     public string Url { get; set; } = "";
     public string? DeferredUrl { get; set; }
     public int Blocked { get; set; }
+
+    // Contraseña recién escrita que todavía no se ha decidido guardar.
+    public Login? Offer { get; set; }
     public DateTime InactiveSince { get; private set; }
 
     // Avisa a la barra de pestañas de que hay que redibujar.

@@ -165,6 +165,107 @@ $count = TabCount
 Check 'ahora hay dos pestañas cargadas' ($count -eq 2) $count
 CloseBrowser
 
+# Contraseñas: una página de inicio de sesión local, usada como lo haría una persona.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$server = Start-Process node -ArgumentList 'tests/login-server.mjs' -PassThru -WindowStyle Hidden
+$login = 'http://127.0.0.1:8123/login'
+$other = 'http://localhost:8123/login'
+$secret = 'Clave-Segura-123'
+$changed = 'Otra-Clave-456'
+$vault = "$env:LOCALAPPDATA\LarpOptimized\claves.dat"
+
+# Busca un control del navegador por su nombre, como lo haría un lector de pantalla.
+function FindUI($name) {
+    $automation = [System.Windows.Automation.AutomationElement]
+    $mine = New-Object System.Windows.Automation.PropertyCondition($automation::ProcessIdProperty, $app.Id)
+    $named = New-Object System.Windows.Automation.PropertyCondition($automation::NameProperty, $name)
+    foreach ($window in $automation::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $mine)) {
+        $element = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+        if ($element -and !$element.Current.IsOffscreen) { return $element }
+    }
+}
+
+function ClickUI($name) {
+    $element = FindUI $name
+    if (!$element) { Check "aparece '$name'" $false 'no está en pantalla'; return }
+    $box = $element.Current.BoundingRectangle
+    [Win]::SetCursorPos([int]($box.X + $box.Width / 2), [int]($box.Y + $box.Height / 2)) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+}
+
+function Go($url) { TypeKeys '^l' 1; TypeKeys "$url{ENTER}" 5 }
+function Values { node tests/passwords.mjs valores }
+
+function OpenBrowser {
+    $script:app = Start-Process $exe -PassThru
+    Start-Sleep -Seconds 12
+    $script:app.Refresh()
+    [Win]::ShowWindow($script:app.MainWindowHandle, 3) | Out-Null
+}
+
+OpenBrowser
+Go $login
+CheckTitle 'carga la página de acceso' 'Acceso de prueba'
+node tests/passwords.mjs escribir ana $secret
+Start-Sleep -Seconds 4
+Check 'al iniciar sesión se ofrece guardar' ([bool](FindUI 'Guardar')) 'sin aviso'
+Shot 11
+ClickUI 'Guardar'
+Check 'se crea el archivo de contraseñas' (Test-Path $vault) $vault
+Check 'la contraseña no queda en texto claro' (!(Select-String -Path $vault -Pattern $secret -SimpleMatch -Quiet)) 'se lee en el archivo'
+
+Go $login
+$values = Values
+Check 'la cuenta guardada se rellena sola' ($values -eq "ana|$secret") $values
+node tests/passwords.mjs enviar
+Start-Sleep -Seconds 4
+Check 'no vuelve a preguntar por la misma contraseña' (!(FindUI 'Guardar') -and !(FindUI 'Actualizar')) 'aviso repetido'
+
+Go $login
+node tests/passwords.mjs escribir ana $changed
+Start-Sleep -Seconds 4
+ClickUI 'Actualizar'
+CloseBrowser
+OpenBrowser
+Go $login
+$values = Values
+Check 'al cerrar y abrir se rellena la contraseña actualizada' ($values -eq "ana|$changed") $values
+
+Go $other
+$values = Values
+Check 'no se rellena en otro sitio' ($values -eq '|') $values
+node tests/passwords.mjs escribir luis 'Clave-de-luis'
+Start-Sleep -Seconds 4
+ClickUI 'Nunca en este sitio'
+Go $other
+node tests/passwords.mjs escribir luis 'Clave-de-luis'
+Start-Sleep -Seconds 4
+Check 'después de "Nunca" no pregunta' (!(FindUI 'Guardar')) 'aviso'
+
+Go $login
+ClickUI 'Contraseñas de este sitio'
+Shot 12
+ClickUI 'Administrar contraseñas…'
+Shot 13
+ClickUI 'Copiar contraseña'
+$copied = Get-Clipboard
+Check 'copiar contraseña llega al portapapeles' ($copied -eq $changed) $copied
+ClickUI 'Mostrar'
+Shot 14
+ClickUI 'Eliminar'
+[System.Windows.Forms.SendKeys]::SendWait('{LEFT}{ENTER}')
+Start-Sleep -Seconds 2
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep -Seconds 2
+Go $login
+$values = Values
+Check 'al eliminarla deja de rellenarse' ($values -eq '|') $values
+CloseBrowser
+Stop-Process -Id $server.Id
+
 $data = "$env:LOCALAPPDATA\LarpOptimized"
 if (Test-Path "$data\errores.log") { Write-Host 'E2E AVISO: hay errores registrados'; Get-Content "$data\errores.log" -TotalCount 30 }
 if (Test-Path "$data\ajustes.json") { Write-Host "E2E ajustes: $(Get-Content "$data\ajustes.json" -Raw)" }

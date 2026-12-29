@@ -157,8 +157,10 @@ internal sealed partial class MainForm
 
     private void Subscribe(BrowserTab tab, CoreWebView2 core)
     {
-        // Contraseñas: las guarda cifradas el propio motor, previa confirmación del usuario.
-        core.Settings.IsPasswordAutosaveEnabled = true;
+        // Las contraseñas las gestiona el navegador (MainForm.Passwords.cs), no el motor.
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.WebMessageReceived += (_, e) => OnLoginMessage(tab, e);
+        core.DOMContentLoaded += async (_, _) => await PreparePasswordsAsync(core);
         ApplyProtection(core);
         ApplyPageTheme(tab);
 
@@ -205,7 +207,16 @@ internal sealed partial class MainForm
         {
             if (tab == _active) SetFullScreen(core.ContainsFullScreenElement);
         };
-        core.WindowCloseRequested += (_, _) => BeginInvoke(() => CloseTab(tab));
+        core.WindowCloseRequested += (_, _) => BeginInvoke(() =>
+        {
+            // Una ventana de inicio de sesión que se cierra sola no debe llevarse el aviso de guardar.
+            var offer = tab.Offer;
+            CloseTab(tab);
+            if (offer is null || _active is not { } next) return;
+
+            next.Offer = offer;
+            UpdateToolbar();
+        });
         core.NewWindowRequested += OnNewWindowRequested;
         core.ProcessFailed += (_, e) =>
         {

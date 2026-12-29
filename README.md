@@ -13,7 +13,9 @@ C#, WinForms y WebView2.
 - Bloqueador de anuncios y rastreadores (escudo). No bloquea los anuncios de video de YouTube.
 - Traducir página (Google Translate; solo páginas públicas, la dirección se envía a Google).
 - Suspensión de pestañas inactivas y modo ahorro.
-- Favoritos, historial, descargas, contraseñas, zoom, imprimir, pantalla completa y temas.
+- Favoritos, historial, descargas, zoom, imprimir, pantalla completa y temas.
+- Contraseñas: pregunta antes de guardar, rellena sola y se administran desde Menú → Contraseñas (llave en la
+  barra de direcciones). Solo en páginas `https` y en formularios de la página principal, no dentro de marcos.
 - Instalador (añade Microsoft Edge WebView2 si falta) y actualización desde el menú (requiere que el repositorio sea público).
 - Restaurar la sesión anterior, a mano o al abrir; las pestañas recuperadas cargan cuando se abren.
 - Aceleración de video configurable en Menú → Ajustes.
@@ -21,7 +23,8 @@ C#, WinForms y WebView2.
 Atajos: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+L, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+J,
 Alt+F (menú), Alt+Inicio, F11.
 
-Los datos se guardan sin cifrar en `%LOCALAPPDATA%\LarpOptimized` (las contraseñas las cifra el motor).
+Los datos se guardan en `%LOCALAPPDATA%\LarpOptimized`. Las contraseñas van cifradas con Windows (DPAPI,
+ligadas a tu cuenta) en `claves.dat`; el historial, los favoritos y la sesión no van cifrados.
 
 ## Publicar una versión estable
 

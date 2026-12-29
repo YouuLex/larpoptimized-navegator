@@ -23,6 +23,7 @@ internal sealed partial class MainForm : Form
     private const string WarningGlyph = "\uE7BA";
     private const string SearchGlyph = "\uE721";
     private const string PageGlyph = "\uE7C3";
+    private const string KeyGlyph = "\uE8D7";
 
     private readonly string _folder = Errors.Folder;
     private readonly Settings _settings;
@@ -58,6 +59,7 @@ internal sealed partial class MainForm : Form
     private readonly Button _reload;
     private readonly Button _home;
     private readonly Button _star;
+    private readonly Button _key;
     private readonly Button _shield;
     private readonly Button _translate;
     private readonly Button _downloads;
@@ -98,16 +100,21 @@ internal sealed partial class MainForm : Form
         _translate = CreateButton(TranslateGlyph, "Traducir página", ShowTranslateMenu);
         _downloads = CreateButton(DownloadGlyph, "Descargas (Ctrl+J)", ShowDownloads);
         _menuButton = CreateButton(MenuGlyph, "Menú (Alt+F)", ShowMenu);
-        _star.Size = new Size(30, 28);
-        _star.Font = _smallIconFont;
+        _key = CreateButton(KeyGlyph, "Contraseñas de este sitio", ShowKeyMenu);
+        _key.AccessibleName = "Contraseñas de este sitio";
+        _key.Size = _star.Size = new Size(30, 28);
+        _key.Font = _star.Font = _smallIconFont;
+        _key.Visible = false;
         _security.Font = _smallIconFont;
         _shield.Paint += PaintBlockedCount;
 
         BuildAddressBox();
         BuildToolbar();
+        BuildPasswordBar();
 
         // El orden importa: el último añadido queda arriba del todo.
         Controls.Add(_content);
+        Controls.Add(_passwordBar);
         Controls.Add(_toolbar);
         Controls.Add(_strip);
         ResumeLayout(false);
@@ -161,14 +168,16 @@ internal sealed partial class MainForm : Form
         _addressBox.Height = 34;
         _addressBox.Margin = new Padding(6, 0, 6, 0);
         _addressBox.Padding = new Padding(10, 1, 6, 1);
-        _addressBox.ColumnCount = 3;
+        _addressBox.ColumnCount = 4;
         _addressBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _addressBox.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _addressBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _addressBox.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _addressBox.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _addressBox.Controls.Add(_security, 0, 0);
         _addressBox.Controls.Add(_address, 1, 0);
-        _addressBox.Controls.Add(_star, 2, 0);
+        _addressBox.Controls.Add(_key, 2, 0);
+        _addressBox.Controls.Add(_star, 3, 0);
         _addressBox.Paint += PaintAddressBox;
         _addressBox.Resize += (_, _) => _addressBox.Invalidate();
         _addressBox.Click += (_, _) => FocusAddressBar();

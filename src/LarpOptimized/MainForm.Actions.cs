@@ -51,6 +51,7 @@ internal sealed partial class MainForm
         AddItem(items, "Historial", "Ctrl+H", ShowHistory);
         AddItem(items, "Favoritos", "Ctrl+Shift+O", ShowFavorites);
         AddItem(items, "Descargas", "Ctrl+J", ShowDownloads);
+        AddItem(items, "Contraseñas", "", ShowPasswords);
         items.Add(new ToolStripSeparator());
 
         var zoom = AddSubmenu(items, "Zoom").DropDownItems;
@@ -82,6 +83,7 @@ internal sealed partial class MainForm
 
         AddItem(settings, "Modo ahorro (suspender tras 1 minuto)", "", ToggleBatterySaver, () => _settings.BatterySaver);
         AddItem(settings, "Recuperar las pestañas al abrir", "", ToggleRestoreOnStart, () => _settings.RestoreOnStart);
+        AddItem(settings, "Ofrecer guardar contraseñas", "", ToggleSavePasswords, () => _settings.SavePasswords);
         AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
         settings.Add(new ToolStripSeparator());
         AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
@@ -122,6 +124,7 @@ internal sealed partial class MainForm
         _shieldMenu.Close();
         _translateMenu.Close();
         _tabMenu.Close();
+        _keyMenu.Close();
     }
 
     private void ShowTabMenu(BrowserTab tab, Point location)
@@ -289,8 +292,10 @@ internal sealed partial class MainForm
             button.FlatAppearance.MouseOverBackColor = theme.Field;
         }
 
-        _star.BackColor = theme.Field;
-        _star.FlatAppearance.MouseOverBackColor = theme.Hover;
+        _key.BackColor = _star.BackColor = theme.Field;
+        _key.ForeColor = theme.Text;
+        _key.FlatAppearance.MouseOverBackColor = _star.FlatAppearance.MouseOverBackColor = theme.Hover;
+        ThemePasswordBar();
 
         _strip.SetTheme(theme);
         _menuRenderer = new ToolStripProfessionalRenderer(new MenuColors(theme));
@@ -378,6 +383,8 @@ internal sealed partial class MainForm
         _translate.ForeColor = Translator.IsTranslated(url) ? _theme.Logo : _theme.Text;
         _shield.Invalidate();
         UpdateSecurity(url);
+        _key.Visible = PasswordVault.SiteOf(url) is { } site && Vault.For(site).Count > 0;
+        UpdatePasswordBar();
 
         // No se pisa lo que se está escribiendo mientras la página carga.
         if (!(_address.Focused && _address.Modified)) _address.Text = url;
@@ -485,12 +492,24 @@ internal sealed partial class MainForm
     {
         if (Core is not { } core) return;
 
-        var answer = MessageBox.Show(this,
-            "Se borrarán el historial, cookies, caché y contraseñas guardadas. Los favoritos se conservan. ¿Continuar?",
-            "LarpOptimized", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-        if (answer != DialogResult.Yes) return;
+        bool Confirm(string question) => MessageBox.Show(this, question, "LarpOptimized",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
-        await core.Profile.ClearBrowsingDataAsync();
+        if (!Confirm("Se borrarán el historial, las cookies y la caché. Los favoritos se conservan. ¿Continuar?")) return;
+
+        var kinds = CoreWebView2BrowsingDataKinds.AllSite | CoreWebView2BrowsingDataKinds.DiskCache
+            | CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory
+            | CoreWebView2BrowsingDataKinds.GeneralAutofill;
+        var hasPasswords = !Vault.Available || Vault.All.Count > 0 || Vault.NeverSites.Count > 0;
+        if (hasPasswords && Confirm("¿Borrar también las contraseñas guardadas?"))
+        {
+            kinds |= CoreWebView2BrowsingDataKinds.PasswordAutosave;
+            Vault.Clear();
+            foreach (var tab in _tabs) tab.Offer = null;
+            UpdateToolbar();
+        }
+
+        await core.Profile.ClearBrowsingDataAsync(kinds);
         _store?.DeleteSession(); // La lista de pestañas guardadas también es historial.
         _previous = null;
         _closed.Clear();
@@ -505,6 +524,7 @@ internal sealed partial class MainForm
         _fullScreen = on;
         _strip.Visible = !on;
         _toolbar.Visible = !on;
+        UpdatePasswordBar();
 
         if (on)
         {
