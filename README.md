@@ -8,6 +8,7 @@ C#, WinForms y WebView2.
 ## Funciones (versión 0.9, candidata a v1)
 
 - Pestañas con icono, sonido y silencio; barra de direcciones con aviso de conexión no segura.
+- Con muchas pestañas: la barra se desplaza con la rueda, hay buscador de pestañas (Ctrl+Shift+A), "Cerrar las demás" con clic derecho y Ctrl+1 a Ctrl+9.
 - Página de inicio con buscador, favoritos y recientes. Buscador a elegir: Google, Bing, Brave o DuckDuckGo.
 - Bloqueador de anuncios y rastreadores (escudo). No bloquea los anuncios de video de YouTube.
 - Traducir página (Google Translate; solo páginas públicas, la dirección se envía a Google).

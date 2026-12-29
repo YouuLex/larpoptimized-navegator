@@ -1,6 +1,6 @@
 namespace LarpOptimized;
 
-// Ventana con buscador para el historial y los favoritos.
+// Ventana con buscador para el historial, los favoritos y las pestañas abiertas.
 internal sealed class ListDialog : Form
 {
     private readonly TextBox _filter = new() { Dock = DockStyle.Top, PlaceholderText = "Buscar…" };
@@ -13,7 +13,7 @@ internal sealed class ListDialog : Form
     };
     private readonly IReadOnlyList<Entry> _entries;
 
-    public ListDialog(string title, IReadOnlyList<Entry> entries, Action<string> remove, Theme theme)
+    public ListDialog(string title, IReadOnlyList<Entry> entries, Action<Entry> remove, Theme theme, string removes = "borra")
     {
         _entries = entries;
         BackColor = _list.BackColor = _filter.BackColor = theme.Toolbar;
@@ -23,7 +23,7 @@ internal sealed class ListDialog : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = title + " (Enter abre, Supr borra)";
+        Text = $"{title} (Enter abre, Supr {removes})";
         ClientSize = new Size(720, 460);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
@@ -41,16 +41,18 @@ internal sealed class ListDialog : Form
         {
             if (e.KeyCode != Keys.Delete || _list.SelectedItems.Count == 0) return;
 
-            remove((string)_list.SelectedItems[0].Tag!);
-            Fill();
+            var at = _list.SelectedIndices[0];
+            remove((Entry)_list.SelectedItems[0].Tag!);
+            Fill(at);
         };
 
         Fill();
     }
 
-    public string? SelectedUrl { get; private set; }
+    public Entry? Selected { get; private set; }
 
-    private void Fill()
+    // Deja marcada una fila para que Enter funcione sin tocar el ratón.
+    private void Fill(int select = 0)
     {
         var text = _filter.Text.Trim();
 
@@ -60,16 +62,22 @@ internal sealed class ListDialog : Form
             .Reverse()
             .Where(e => e.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase)
                 || e.Url.Contains(text, StringComparison.OrdinalIgnoreCase))
-            .Select(e => new ListViewItem(new[] { e.Title, e.Url }) { Tag = e.Url })
+            .Select(e => new ListViewItem(new[] { e.Title, e.Url }) { Tag = e })
             .ToArray());
         _list.EndUpdate();
+
+        if (_list.Items.Count == 0) return;
+
+        var row = _list.Items[Math.Min(select, _list.Items.Count - 1)];
+        row.Selected = row.Focused = true;
+        row.EnsureVisible();
     }
 
     private void Accept()
     {
         if (_list.SelectedItems.Count == 0) return;
 
-        SelectedUrl = (string)_list.SelectedItems[0].Tag!;
+        Selected = (Entry)_list.SelectedItems[0].Tag!;
         DialogResult = DialogResult.OK;
     }
 
@@ -78,6 +86,12 @@ internal sealed class ListDialog : Form
         if (keyData == Keys.Escape)
         {
             Close();
+            return true;
+        }
+
+        if (keyData == Keys.Enter && _filter.Focused)
+        {
+            Accept();
             return true;
         }
 

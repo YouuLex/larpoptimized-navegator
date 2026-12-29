@@ -296,7 +296,7 @@ internal sealed partial class MainForm
         }
 
         tab.Activate();
-        _strip.Invalidate();
+        _strip.Reveal(tab);
         UpdateToolbar();
     }
 
@@ -318,12 +318,27 @@ internal sealed partial class MainForm
         }
 
         if (!_engineFailed && tab.View.CoreWebView2?.Source is { } url && IsWeb(url)) _closed.Push(url);
-        if (tab == _active) SelectTab(_tabs[index == 0 ? 1 : index - 1]);
+        _tabs.RemoveAt(index);
 
-        _tabs.Remove(tab);
+        // Pasa a la de la derecha, que queda en el mismo sitio: la X se puede pulsar varias veces seguidas.
+        if (tab == _active) SelectTab(_tabs[Math.Min(index, _tabs.Count - 1)]);
+
         _content.Controls.Remove(tab.View);
         tab.Dispose();
         _strip.Invalidate();
+    }
+
+    private void CloseOtherTabs(BrowserTab keep)
+    {
+        SelectTab(keep);
+        foreach (var tab in _tabs.Where(t => t != keep).ToList()) CloseTab(tab);
+    }
+
+    // Ctrl+1 a Ctrl+8 van a esa posición; Ctrl+9, a la última.
+    private void JumpToTab(int position)
+    {
+        if (position == 8) position = _tabs.Count - 1;
+        if (position < _tabs.Count) SelectTab(_tabs[position]);
     }
 
     private void CycleTab(int step)
