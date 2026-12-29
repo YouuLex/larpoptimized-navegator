@@ -53,6 +53,12 @@ await sleep(1000);
 note('respuesta 403 del bloqueador', String(responses.some(r => r.status === 403 && r.url.includes('doubleclick'))));
 check('un script normal sí carga', await load('https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js') === 'cargado');
 
+// Descarga de un archivo; e2e.ps1 comprueba que llegó a la carpeta Descargas.
+await evaluate(`const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['hola'])); a.download = 'larp-prueba.txt';
+  document.body.appendChild(a); a.click(); 1`);
+await sleep(3000);
+
 await goto('https://translate.google.com/translate?sl=auto&tl=es&u=https%3A%2F%2Fexample.com%2F');
 const host = await evaluate('location.hostname');
 const text = await evaluate('(document.body?.innerText ?? "").replace(/\\s+/g, " ").slice(0, 160)');

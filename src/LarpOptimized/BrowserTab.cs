@@ -23,6 +23,10 @@ internal sealed class BrowserTab : IDisposable
     public bool IsHome { get; set; }
     public string PageHost { get; set; } = "";
     public string? PendingUrl { get; set; }
+
+    // Dirección actual, sin preguntar al motor; y la que falta por cargar en una pestaña recuperada.
+    public string Url { get; set; } = "";
+    public string? DeferredUrl { get; set; }
     public int Blocked { get; set; }
     public DateTime InactiveSince { get; private set; }
 

@@ -3,10 +3,10 @@ name: Compilar
 on:
   push:
     branches: ['**']
-    tags: ['v*']
   workflow_dispatch:
 
-# Cada subida publica una Pre-release "prueba-N"; una etiqueta v* publica esa versión.
+# Una subida a main publica la versión estable v1.0.N, que es la que reciben los usuarios.
+# En las demás ramas publica una Pre-release "prueba-N".
 # No usa artefactos de Actions, que tienen una cuota de almacenamiento.
 permissions:
   contents: write
@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      VERSION: ${{ github.ref == 'refs/heads/main' && '1.0' || '0.9' }}.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,18 +31,28 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:PublishReadyToRun=true
           -p:DebugType=none
-          -p:Version=0.9.${{ github.run_number }}
+          -p:Version=${{ env.VERSION }}
           -o publish
       - name: Crear instalador
         run: |
+          $webview = 'publish\MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $webview
+          $firma = Get-AuthenticodeSignature $webview
+          if ($firma.Status -ne 'Valid' -or $firma.SignerCertificate.Subject -notlike '*O=Microsoft Corporation*') { throw 'El instalador de WebView2 no está firmado por Microsoft' }
           choco install innosetup --no-progress -y
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          & $iscc.FullName "/DAppVersion=0.9.$env:GITHUB_RUN_NUMBER" installer\LarpOptimized.iss
+          & $iscc.FullName "/DAppVersion=$env:VERSION" installer\LarpOptimized.iss
           if ($LASTEXITCODE) { throw "Inno Setup falló" }
       - name: Probar instalación y funciones
         run: ./tests/e2e.ps1
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('prueba-{0}', github.run_number) }}
-        run: gh release create $env:TAG publish/LarpOptimized-Setup.exe publish/LarpOptimized.exe --target $env:GITHUB_SHA --prerelease --generate-notes
+        run: |
+          $files = 'publish/LarpOptimized-Setup.exe', 'publish/LarpOptimized.exe'
+          if ($env:GITHUB_REF -eq 'refs/heads/main') {
+            gh release create "v$env:VERSION" @files --target $env:GITHUB_SHA --latest --generate-notes
+          } else {
+            gh release create "prueba-$env:GITHUB_RUN_NUMBER" @files --target $env:GITHUB_SHA --prerelease --generate-notes
+          }
+          if ($LASTEXITCODE) { throw 'No se pudo publicar' }

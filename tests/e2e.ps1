@@ -2,11 +2,14 @@
 $ErrorActionPreference = 'Stop'
 $problems = @()
 
-$setup = Start-Process publish\LarpOptimized-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+$setup = Start-Process publish\LarpOptimized-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$env:TEMP\setup.log" -Wait -PassThru
 if ($setup.ExitCode) { throw "El instalador devolvió $($setup.ExitCode)" }
 $exe = "$env:LOCALAPPDATA\Programs\LarpOptimized\LarpOptimized.exe"
 if (!(Test-Path $exe)) { throw 'No se instaló el programa' }
 if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'LarpOptimized.lnk'))) { throw 'Falta el acceso directo del escritorio' }
+$webview = Select-String -Path "$env:TEMP\setup.log" -Pattern 'Webview2Setup'
+if ($webview) { $problems += 'El instalador ejecutó WebView2 en un equipo que ya lo tiene'; $webview | ForEach-Object Line }
+else { Write-Host 'E2E OK: el instalador detecta que WebView2 ya está' }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, IntPtr extra); }'
@@ -133,15 +136,42 @@ $count = TabCount
 Check 'cerrar las demás deja una pestaña' ($count -eq 1) $count
 CheckTitle 'queda la pestaña elegida' 'GitHub'
 
+# Favorito y sesión: se dejan dos páginas abiertas, se cierra y se vuelve a abrir.
+TypeKeys '^d' 2
+TypeKeys '^t' 3
+TypeKeys 'es.wikipedia.org{ENTER}' 8
+
+function CloseBrowser {
+    $app.Refresh()
+    $app.CloseMainWindow() | Out-Null
+    if (!$app.WaitForExit(15000)) { $script:problems += 'No se cerró al pedirlo'; $app.Kill($true) }
+}
+CloseBrowser
+Start-Sleep -Seconds 3
+
+$app = Start-Process $exe -PassThru
+Start-Sleep -Seconds 12
 $app.Refresh()
-$app.CloseMainWindow() | Out-Null
-if (!$app.WaitForExit(15000)) { $problems += 'No se cerró al pedirlo'; $app.Kill($true) }
+[Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
+CheckTitle 'al abrir empieza en la página de inicio' 'Nueva pestaña'
+TypeKeys '^+t' 8
+$count = TabCount
+Check 'la sesión vuelve sin cargar las pestañas que no se ven' ($count -eq 1) $count
+CheckTitle 'vuelve a la pestaña que se estaba viendo' 'Wikipedia'
+Shot 10
+TypeKeys '^1' 8
+CheckTitle 'la otra pestaña carga al abrirla' 'GitHub'
+$count = TabCount
+Check 'ahora hay dos pestañas cargadas' ($count -eq 2) $count
+CloseBrowser
 
 $data = "$env:LOCALAPPDATA\LarpOptimized"
 if (Test-Path "$data\errores.log") { Write-Host 'E2E AVISO: hay errores registrados'; Get-Content "$data\errores.log" -TotalCount 30 }
 if (Test-Path "$data\ajustes.json") { Write-Host "E2E ajustes: $(Get-Content "$data\ajustes.json" -Raw)" }
 else { Write-Host 'E2E AVISO: no se guardaron ajustes (el bloqueador no contó nada)' }
 if (!(Test-Path "$data\historial.json")) { $problems += 'No se guardó el historial' }
+Check 'el favorito quedó guardado' ([bool](Select-String -Path "$data\favoritos.json" -Pattern 'github.com' -Quiet -ErrorAction SilentlyContinue)) 'favoritos.json'
+Check 'la descarga llegó a la carpeta Descargas' (Test-Path "$env:USERPROFILE\Downloads\larp-prueba.txt") 'larp-prueba.txt'
 
 if ($problems) { throw ($problems -join '; ') }
 Write-Host 'E2E TODO CORRECTO'
