@@ -26,7 +26,8 @@ internal static class PasswordScripts
             chrome.webview.postMessage({
               Kind: 'larp-login',
               User: userFor(filled[0])?.value ?? '',
-              Password: filled[filled.length - 1].value
+              Password: filled[filled.length - 1].value,
+              Previous: filled.length > 1 ? filled[0].value : ''
             });
           };
           // Se recuerda el campo aunque luego se pulse "mostrar contraseña".

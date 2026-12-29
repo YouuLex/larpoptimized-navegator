@@ -1,4 +1,4 @@
-// Maneja la página de acceso de prueba: escribir <usuario> <clave> | enviar | valores
+// Maneja las páginas de prueba: escribir <usuario> <clave> | cambiar <anterior> <nueva> | enviar | valores
 const [action, user, password] = process.argv.slice(2);
 const targets = await (await fetch('http://127.0.0.1:9222/json')).json();
 const page = targets.find(t => t.type === 'page' && t.url.includes(':8123'));
@@ -21,11 +21,14 @@ const select = id => evaluate(`{ const i = document.getElementById('${id}'); i.f
 if (action === 'valores') {
   console.log(await evaluate(`document.getElementById('usuario').value + '|' + document.getElementById('clave').value`));
 } else {
+  const type = async (id, text) => { await select(id); await send('Input.insertText', { text }); };
   if (action === 'escribir') {
-    await select('usuario');
-    await send('Input.insertText', { text: user });
-    await select('clave');
-    await send('Input.insertText', { text: password });
+    await type('usuario', user);
+    await type('clave', password);
+  } else if (action === 'cambiar') {
+    await type('actual', user);
+    await type('nueva', password);
+    await type('repetir', password);
   } else {
     await select('clave');
   }

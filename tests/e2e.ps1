@@ -234,6 +234,18 @@ Go $login
 $values = Values
 Check 'al cerrar y abrir se rellena la contraseña actualizada' ($values -eq "ana|$changed") $values
 
+# Cambio de clave en una página sin campo de usuario: debe actualizar la cuenta, no crear otra.
+$final = 'Clave-Final-789'
+Go 'http://127.0.0.1:8123/cambiar'
+node tests/passwords.mjs cambiar $changed $final
+Start-Sleep -Seconds 4
+Check 'al cambiar la clave se ofrece actualizar' ([bool](FindUI 'Actualizar')) 'sin aviso de actualizar'
+ClickUI 'Actualizar'
+Go $login
+$values = Values
+Check 'la cuenta queda con la clave nueva' ($values -eq "ana|$final") $values
+$changed = $final
+
 Go $other
 $values = Values
 Check 'no se rellena en otro sitio' ($values -eq '|') $values
@@ -263,6 +275,46 @@ Start-Sleep -Seconds 2
 Go $login
 $values = Values
 Check 'al eliminarla deja de rellenarse' ($values -eq '|') $values
+CloseBrowser
+
+# Navegador predeterminado: se comprueba el registro y se abre con la misma orden que usaría Windows.
+$link = 'http://127.0.0.1:8123/dentro'
+$capabilities = (Get-ItemProperty 'HKCU:\Software\RegisteredApplications').LarpOptimized
+Check 'Windows lo ve como navegador' ($capabilities -and (Test-Path "HKCU:\$capabilities\URLAssociations")) $capabilities
+$command = (Get-ItemProperty 'HKCU:\Software\Classes\LarpOptimizedHTML\shell\open\command').'(default)'
+Check 'la orden para abrir enlaces apunta al programa' ($command -eq "`"$exe`" `"%1`"") $command
+
+$script:app = Start-Process $exe -ArgumentList "`"$link`"" -PassThru
+Start-Sleep -Seconds 12
+$app.Refresh()
+[Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
+CheckTitle 'con el navegador cerrado, el enlace se abre al arrancar' 'Dentro'
+$count = TabCount
+Check 'sin una pestaña vacía de más' ($count -eq 1) $count
+
+$file = Join-Path $env:TEMP 'pagina de prueba.html'
+Set-Content $file '<!doctype html><meta charset="utf-8"><title>Archivo local</title>'
+Start-Process $exe -ArgumentList "`"$file`""
+Start-Sleep -Seconds 6
+CheckTitle 'un archivo HTML llega a la copia abierta' 'Archivo local'
+Start-Process $exe -ArgumentList "`"$login`""
+Start-Sleep -Seconds 6
+CheckTitle 'un enlace web llega a la copia abierta' 'Acceso de prueba'
+$count = TabCount
+$copies = @(Get-Process LarpOptimized -ErrorAction SilentlyContinue).Count
+Check 'cada enlace en su pestaña y una sola copia' ($count -eq 3 -and $copies -eq 1) "$count pestañas, $copies copias"
+
+Start-Process $exe -ArgumentList '"javascript:alert(1)"'
+Start-Sleep -Seconds 6
+CheckTitle 'un argumento que no es una página se ignora' 'Nueva pestaña'
+
+# El menú abre la configuración de Windows; la captura muestra a qué página llega.
+TypeKeys '%f' 2
+ClickUI 'Ajustes'
+ClickUI 'Usar como navegador predeterminado…'
+Start-Sleep -Seconds 8
+Shot 15
+Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 CloseBrowser
 Stop-Process -Id $server.Id
 

@@ -13,20 +13,24 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
 
+        // Direcciones que manda Windows al abrir un enlace con este navegador.
+        var links = args.Select(Links.Parse).OfType<string>().ToList();
+
         // Una sola instancia: dos a la vez se pisarían el historial y los favoritos.
         var showMessage = RegisterWindowMessage("LarpOptimized.Mostrar");
         _instance = new Mutex(true, "LarpOptimized.Instancia", out var first);
         if (!first)
         {
             AllowSetForegroundWindow(-1);
-            PostMessage(0xFFFF /* todas las ventanas */, showMessage, IntPtr.Zero, IntPtr.Zero);
+            if (links.Count > 0) Links.Send(links);
+            else PostMessage(0xFFFF /* todas las ventanas */, showMessage, IntPtr.Zero, IntPtr.Zero);
             return;
         }
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Errors.Report(e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Errors.Log(e.ExceptionObject as Exception);
-        Application.Run(new MainForm(ReadSuspendDelay(args), showMessage, args.Contains(RecoveredArgument)));
+        Application.Run(new MainForm(ReadSuspendDelay(args), showMessage, args.Contains(RecoveredArgument), links));
     }
 
     // Antes de arrancar una copia nueva hay que soltar la marca de instancia única.

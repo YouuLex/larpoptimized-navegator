@@ -57,6 +57,13 @@ internal sealed class PasswordVault
 
     public bool IsNever(string site) => _never.Contains(site);
 
+    // La cuenta que está cambiando de clave: la que tenía la anterior o, si solo hay una, esa.
+    public Login? Changing(string site, string previous)
+    {
+        var logins = For(site);
+        return logins.FirstOrDefault(l => l.Password == previous) ?? (logins.Count == 1 ? logins[0] : null);
+    }
+
     public bool Save(Login login)
     {
         _logins.RemoveAll(l => l.Site == login.Site && l.User == login.User);

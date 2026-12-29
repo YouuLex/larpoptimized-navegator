@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 
 namespace LarpOptimized;
 
@@ -85,6 +86,7 @@ internal sealed partial class MainForm
         AddItem(settings, "Recuperar las pestañas al abrir", "", ToggleRestoreOnStart, () => _settings.RestoreOnStart);
         AddItem(settings, "Ofrecer guardar contraseñas", "", ToggleSavePasswords, () => _settings.SavePasswords);
         AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
+        AddItem(settings, "Usar como navegador predeterminado…", "", ChooseAsDefaultBrowser);
         settings.Add(new ToolStripSeparator());
         AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
 
@@ -349,12 +351,43 @@ internal sealed partial class MainForm
     }
 
     // Otra copia del programa pide que se muestre esta.
+    private void BringToUser()
+    {
+        if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9 /* restaurar */);
+        Activate();
+    }
+
+    // Windows no deja que un programa se ponga solo como predeterminado: lo elige el usuario.
+    private void ChooseAsDefaultBrowser()
+    {
+        using var registered = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications");
+        if (registered?.GetValue("LarpOptimized") is null)
+        {
+            MessageBox.Show(this, "Instala el navegador con LarpOptimized-Setup.exe para poder elegirlo como predeterminado.",
+                "LarpOptimized");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=LarpOptimized")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Win32Exception ex)
+        {
+            Errors.Log(ex);
+            MessageBox.Show(this, "Abre Configuración → Aplicaciones → Aplicaciones predeterminadas y elige LarpOptimized.",
+                "LarpOptimized");
+        }
+    }
+
     protected override void WndProc(ref Message m)
     {
         if (_showMessage != 0 && m.Msg == _showMessage)
         {
-            if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9 /* restaurar */);
-            Activate();
+            BringToUser();
             Run(OpenBlankTabAsync);
         }
 

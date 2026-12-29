@@ -11,12 +11,16 @@ internal sealed partial class MainForm
     private bool _suspending;
     private bool _settingsChanged;
     private Session? _previous;
+    private bool _ready;
 
     private TimeSpan SuspendDelay =>
         _suspendOverride ?? TimeSpan.FromMinutes(_settings.BatterySaver ? 1 : 5);
 
     private async Task StartAsync()
     {
+        // Desde el principio: un enlace puede llegar mientras el motor arranca.
+        Run(() => Links.ListenAsync(OnLinkReceived, _closing.Token));
+
         try
         {
             _store = new DataStore(_folder);
@@ -46,11 +50,28 @@ internal sealed partial class MainForm
 
         // Si el motor se cayó, las pestañas se recuperan solas.
         if ((_recovered || _settings.RestoreOnStart) && _previous is not null) RestoreSession();
-        else await OpenBlankTabAsync();
+        else if (_pendingLinks.Count == 0) await OpenBlankTabAsync();
+
+        _ready = true;
+        foreach (var link in _pendingLinks.ToList()) await OpenLinkAsync(link);
+        _pendingLinks.Clear();
 
         // Se comprueba una sola vez, un poco después de arrancar para no retrasar el inicio.
         await Task.Delay(TimeSpan.FromSeconds(8));
         if (!IsDisposed) await CheckForUpdatesAsync(silent: true);
+    }
+
+    private async Task OpenLinkAsync(string url)
+    {
+        var tab = await OpenTabAsync();
+        if (tab is not null) TryNavigate(tab, url);
+    }
+
+    private void OnLinkReceived(string url)
+    {
+        BringToUser();
+        if (_ready) Run(() => OpenLinkAsync(url));
+        else _pendingLinks.Add(url);
     }
 
     private async Task OpenBlankTabAsync()

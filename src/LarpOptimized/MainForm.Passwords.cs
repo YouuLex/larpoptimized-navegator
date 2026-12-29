@@ -7,7 +7,7 @@ namespace LarpOptimized;
 // Contraseñas: aviso para guardar, relleno automático y botón de la llave.
 internal sealed partial class MainForm
 {
-    private sealed record LoginMessage(string? Kind, string? User, string? Password);
+    private sealed record LoginMessage(string? Kind, string? User, string? Password, string? Previous);
 
     private readonly ContextMenuStrip _keyMenu = new();
     private readonly TableLayoutPanel _passwordBar = new()
@@ -143,6 +143,12 @@ internal sealed partial class MainForm
         }
 
         if (!Vault.Available || Vault.IsNever(site)) return;
+
+        // Muchas páginas de cambio de clave no muestran el usuario.
+        if (user.Length == 0 && message.Previous is { Length: > 0 } previous)
+        {
+            user = Vault.Changing(site, previous)?.User ?? "";
+        }
 
         var same = Vault.For(site).FirstOrDefault(l => l.Password == password && (user.Length == 0 || l.User == user));
         if (same is not null) Vault.Touch(same); // Ya estaba guardada: la próxima vez se rellena esta.
