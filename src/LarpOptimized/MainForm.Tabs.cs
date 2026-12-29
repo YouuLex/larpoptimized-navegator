@@ -10,6 +10,7 @@ internal sealed partial class MainForm
     private int _ticks;
     private bool _suspending;
     private bool _settingsChanged;
+    private Session? _previous;
 
     private TimeSpan SuspendDelay =>
         _suspendOverride ?? TimeSpan.FromMinutes(_settings.BatterySaver ? 1 : 5);
@@ -19,6 +20,7 @@ internal sealed partial class MainForm
         try
         {
             _store = new DataStore(_folder);
+            _previous = _store.LoadSession();
             var options = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments = Settings.VideoModes.GetValueOrDefault(
@@ -41,7 +43,10 @@ internal sealed partial class MainForm
         }
 
         _timer.Start();
-        await OpenBlankTabAsync();
+
+        // Si el motor se cayó, las pestañas se recuperan solas.
+        if ((_recovered || _settings.RestoreOnStart) && _previous is not null) RestoreSession();
+        else await OpenBlankTabAsync();
 
         // Se comprueba una sola vez, un poco después de arrancar para no retrasar el inicio.
         await Task.Delay(TimeSpan.FromSeconds(8));
@@ -67,7 +72,11 @@ internal sealed partial class MainForm
 
     private async Task ReopenTabAsync()
     {
-        if (!_closed.TryPop(out var url)) return;
+        if (!_closed.TryPop(out var url))
+        {
+            RestoreSession(); // Sin pestañas cerradas en esta sesión, vuelve la anterior.
+            return;
+        }
 
         var tab = await OpenTabAsync();
         if (tab is not null) TryNavigate(tab, url);
@@ -77,32 +86,73 @@ internal sealed partial class MainForm
     {
         if (_environment is null) return null;
 
+        var tab = CreateTab();
+        SelectTab(tab);
+        return await StartTabAsync(tab) ? tab : null;
+    }
+
+    private BrowserTab CreateTab()
+    {
         var tab = new BrowserTab();
         ApplyPageTheme(tab);
         tab.Changed += () => OnTabChanged(tab);
         _tabs.Add(tab);
         _content.Controls.Add(tab.View);
-        SelectTab(tab);
+        return tab;
+    }
 
+    // Arranca el motor de una pestaña. Devuelve false si se cerró o falló.
+    private async Task<bool> StartTabAsync(BrowserTab tab)
+    {
         try
         {
             await tab.View.EnsureCoreWebView2Async(_environment);
-            if (tab.IsClosed) return null;
+            if (tab.IsClosed) return false;
 
             Subscribe(tab, tab.View.CoreWebView2);
         }
         catch (Exception ex)
         {
-            if (tab.IsClosed) return null; // Se cerró mientras cargaba.
+            if (tab.IsClosed) return false; // Se cerró mientras cargaba.
 
             Errors.Log(ex);
             MessageBox.Show(this, "No se pudo abrir la pestaña:\n" + ex.Message, "LarpOptimized");
             CloseTab(tab);
-            return null;
+            return false;
         }
 
         if (tab == _active) UpdateToolbar();
-        return tab;
+        return true;
+    }
+
+    // Las pestañas recuperadas no arrancan el motor ni cargan nada hasta que se abren.
+    private void RestoreSession()
+    {
+        if (_environment is null || _previous is not { } session) return;
+        _previous = null;
+
+        var blank = _tabs.Count == 1 && !IsWeb(_tabs[0].Url) ? _tabs[0] : null;
+        var restored = new List<BrowserTab>();
+        foreach (var entry in session.Tabs)
+        {
+            var tab = CreateTab();
+            tab.Deactivate();
+            tab.Url = tab.DeferredUrl = entry.Url;
+            tab.SetTitle(entry.Title);
+            restored.Add(tab);
+        }
+
+        SelectTab(restored[Math.Clamp(session.Active, 0, restored.Count - 1)]);
+        if (blank is not null) CloseTab(blank);
+    }
+
+    private async Task LoadDeferredAsync(BrowserTab tab)
+    {
+        if (tab.DeferredUrl is not { } url) return;
+
+        tab.DeferredUrl = null;
+        if (await StartTabAsync(tab)) TryNavigate(tab, tab.PendingUrl ?? url);
+        tab.PendingUrl = null;
     }
 
     private void Subscribe(BrowserTab tab, CoreWebView2 core)
@@ -142,6 +192,7 @@ internal sealed partial class MainForm
         };
         core.SourceChanged += (_, _) =>
         {
+            tab.Url = core.Source;
             ApplyPageTheme(tab);
             if (IsWeb(core.Source)) _store?.AddVisit(core.Source, core.DocumentTitle);
             if (tab == _active) UpdateToolbar();
@@ -259,7 +310,7 @@ internal sealed partial class MainForm
     {
         if (kind == CoreWebView2ProcessFailedKind.RenderProcessExited && !tab.IsClosed)
         {
-            tab.SetTitle("La página falló, recárgala");
+            tab.SetTitle("La página dejó de responder");
             return;
         }
 
@@ -298,6 +349,7 @@ internal sealed partial class MainForm
         tab.Activate();
         _strip.Reveal(tab);
         UpdateToolbar();
+        if (tab.DeferredUrl is not null) Run(() => LoadDeferredAsync(tab));
     }
 
     private void OnTabChanged(BrowserTab tab)
@@ -317,7 +369,7 @@ internal sealed partial class MainForm
             return;
         }
 
-        if (!_engineFailed && tab.View.CoreWebView2?.Source is { } url && IsWeb(url)) _closed.Push(url);
+        if (IsWeb(tab.Url)) _closed.Push(tab.Url);
         _tabs.RemoveAt(index);
 
         // Pasa a la de la derecha, que queda en el mismo sitio: la X se puede pulsar varias veces seguidas.
@@ -381,9 +433,20 @@ internal sealed partial class MainForm
         }
     }
 
+    // Sin páginas abiertas se conserva la sesión guardada.
+    private void SaveSession()
+    {
+        var open = _tabs.Where(t => IsWeb(t.Url)).ToList();
+        if (open.Count == 0) return;
+
+        var entries = open.Select(t => new Entry(t.Url, t.Title, default)).ToList();
+        _store?.SaveSession(new Session(entries, Math.Max(0, open.FindIndex(t => t == _active))));
+    }
+
     private void SaveData()
     {
         _store?.SaveHistory();
+        SaveSession();
         if (!_settingsChanged) return;
 
         _settings.Save(_folder);

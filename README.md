@@ -14,13 +14,18 @@ C#, WinForms y WebView2.
 - Traducir página (Google Translate; solo páginas públicas, la dirección se envía a Google).
 - Suspensión de pestañas inactivas y modo ahorro.
 - Favoritos, historial, descargas, contraseñas, zoom, imprimir, pantalla completa y temas.
-- Instalador y actualización desde el menú (requiere que el repositorio sea público).
-- Si un video se congela: Menú → Ajustes → Video → Video por software, Compatibilidad o Sin aceleración.
+- Instalador (añade Microsoft Edge WebView2 si falta) y actualización desde el menú (requiere que el repositorio sea público).
+- Restaurar la sesión anterior, a mano o al abrir; las pestañas recuperadas cargan cuando se abren.
+- Aceleración de video configurable en Menú → Ajustes.
 
 Atajos: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+L, Ctrl+D, Ctrl+H, Ctrl+Shift+O, Ctrl+J,
 Alt+F (menú), Alt+Inicio, F11.
 
 Los datos se guardan sin cifrar en `%LOCALAPPDATA%\LarpOptimized` (las contraseñas las cifra el motor).
+
+## Publicar una versión estable
+
+Al pasar el código a `main`, GitHub Actions publica `v1.0.N`. Es la única que se ofrece como actualización.
 
 ## Descargar
 

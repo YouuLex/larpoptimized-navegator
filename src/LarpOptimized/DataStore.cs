@@ -4,12 +4,17 @@ namespace LarpOptimized;
 
 internal sealed record Entry(string Url, string Title, DateTime Date);
 
-// Historial y favoritos en dos archivos JSON dentro de AppData.
+// Pestañas abiertas la última vez y cuál se estaba viendo.
+internal sealed record Session(List<Entry> Tabs, int Active);
+
+// Historial, favoritos y sesión en archivos JSON dentro de AppData.
 internal sealed class DataStore
 {
     private const int MaxHistory = 1000;
     private readonly string _historyFile;
     private readonly string _favoritesFile;
+    private readonly string _sessionFile;
+    private string _savedSession = "";
     private bool _historyChanged;
 
     public DataStore(string folder)
@@ -17,6 +22,7 @@ internal sealed class DataStore
         Directory.CreateDirectory(folder);
         _historyFile = Path.Combine(folder, "historial.json");
         _favoritesFile = Path.Combine(folder, "favoritos.json");
+        _sessionFile = Path.Combine(folder, "sesion.json");
         History = Load(_historyFile);
         Favorites = Load(_favoritesFile);
     }
@@ -72,6 +78,41 @@ internal sealed class DataStore
         if (_historyChanged && Save(_historyFile, History)) _historyChanged = false;
     }
 
+    public Session? LoadSession()
+    {
+        try
+        {
+            if (!File.Exists(_sessionFile)) return null;
+
+            var session = JsonSerializer.Deserialize<Session>(File.ReadAllText(_sessionFile));
+            var tabs = session?.Tabs?.Where(e => e?.Url is not null && e.Title is not null).ToList();
+            return tabs is { Count: > 0 } ? new Session(tabs, session!.Active) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    public void SaveSession(Session session)
+    {
+        var json = JsonSerializer.Serialize(session);
+        if (json != _savedSession && Write(_sessionFile, json)) _savedSession = json;
+    }
+
+    public void DeleteSession()
+    {
+        try
+        {
+            File.Delete(_sessionFile);
+            _savedSession = "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Errors.Log(ex);
+        }
+    }
+
     private static List<Entry> Load(string file)
     {
         try
@@ -90,12 +131,14 @@ internal sealed class DataStore
         }
     }
 
-    private static bool Save(string file, List<Entry> entries)
+    private static bool Save(string file, List<Entry> entries) => Write(file, JsonSerializer.Serialize(entries));
+
+    private static bool Write(string file, string json)
     {
         try
         {
             // Primero a un temporal, para no dejar el archivo a medias si se apaga el PC.
-            File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(entries));
+            File.WriteAllText(file + ".tmp", json);
             File.Move(file + ".tmp", file, overwrite: true);
             return true;
         }

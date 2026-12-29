@@ -167,7 +167,7 @@ internal sealed class TabStrip : Control
         {
             DrawText(
                 g,
-                tab.IsSuspended ? "zZ " + tab.Title : tab.Title,
+                tab.Title,
                 Font,
                 Rectangle.FromLTRB(left, bounds.Top, right, bounds.Bottom),
                 tab.IsSuspended ? _theme.Muted : _theme.Text,
@@ -236,7 +236,7 @@ internal sealed class TabStrip : Control
     private void UpdateHover()
     {
         _hovered = IndexAt(_mouse);
-        var help = _hovered >= 0 ? _tabs[_hovered].Title
+        var help = _hovered >= 0 ? _tabs[_hovered].Title + (_tabs[_hovered].IsSuspended ? " (en reposo)" : "")
             : PlusBounds.Contains(_mouse) ? "Nueva pestaña (Ctrl+T)"
             : ListBounds.Contains(_mouse) ? "Buscar pestañas (Ctrl+Shift+A)"
             : "";

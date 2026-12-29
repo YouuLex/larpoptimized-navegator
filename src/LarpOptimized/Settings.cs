@@ -19,6 +19,7 @@ internal sealed class Settings
     public string VideoMode { get; set; } = "Normal";
     public bool BlockAds { get; set; } = true;
     public bool BatterySaver { get; set; }
+    public bool RestoreOnStart { get; set; }
     public long BlockedTotal { get; set; }
     public List<string> AllowedSites { get; set; } = [];
 

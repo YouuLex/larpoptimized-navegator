@@ -15,7 +15,7 @@ internal static class Updater
     // Número de compilación que pone GitHub Actions (0 en compilaciones locales).
     public static int CurrentBuild => typeof(Updater).Assembly.GetName().Version?.Build ?? 0;
 
-    // Acepta etiquetas "prueba-N" y versiones "vX.Y.N"; N es el número de compilación.
+    // Lee versiones "vX.Y.N" (y "prueba-N"); N es el número de compilación.
     public static int? BuildFromTag(string tag)
     {
         if (tag.StartsWith("prueba-", StringComparison.Ordinal) && int.TryParse(tag.AsSpan(7), out var number))
@@ -31,35 +31,30 @@ internal static class Updater
     public static async Task<Update?> FindAsync()
     {
         using var client = CreateClient(TimeSpan.FromSeconds(20));
-        var json = await client.GetStringAsync($"https://api.github.com/repos/{Repository}/releases?per_page=30");
-        using var releases = JsonDocument.Parse(json);
-        Update? newest = null;
+        // "latest" es la última versión estable: las de prueba nunca se ofrecen.
+        var json = await client.GetStringAsync($"https://api.github.com/repos/{Repository}/releases/latest");
+        using var document = JsonDocument.Parse(json);
+        var release = document.RootElement;
 
-        foreach (var release in releases.RootElement.EnumerateArray())
+        var tag = release.GetProperty("tag_name").GetString() ?? "";
+        if (BuildFromTag(tag) is not { } build || build <= CurrentBuild) return null;
+
+        foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
-            var tag = release.GetProperty("tag_name").GetString() ?? "";
-            if (BuildFromTag(tag) is not { } build || build <= (newest?.Build ?? CurrentBuild))
+            if (asset.GetProperty("name").GetString() != AssetName) continue;
+
+            var url = asset.GetProperty("browser_download_url").GetString() ?? "";
+            var digest = asset.TryGetProperty("digest", out var value) ? value.GetString() ?? "" : "";
+
+            // Sin huella SHA-256 no se instala nada.
+            if (url.StartsWith($"https://github.com/{Repository}/", StringComparison.OrdinalIgnoreCase)
+                && digest.StartsWith("sha256:", StringComparison.Ordinal))
             {
-                continue;
-            }
-
-            foreach (var asset in release.GetProperty("assets").EnumerateArray())
-            {
-                if (asset.GetProperty("name").GetString() != AssetName) continue;
-
-                var url = asset.GetProperty("browser_download_url").GetString() ?? "";
-                var digest = asset.TryGetProperty("digest", out var value) ? value.GetString() ?? "" : "";
-
-                // Sin huella SHA-256 no se instala nada.
-                if (url.StartsWith($"https://github.com/{Repository}/", StringComparison.OrdinalIgnoreCase)
-                    && digest.StartsWith("sha256:", StringComparison.Ordinal))
-                {
-                    newest = new Update(build, url, digest["sha256:".Length..]);
-                }
+                return new Update(build, url, digest["sha256:".Length..]);
             }
         }
 
-        return newest;
+        return null;
     }
 
     public static async Task<string> DownloadAsync(Update update)

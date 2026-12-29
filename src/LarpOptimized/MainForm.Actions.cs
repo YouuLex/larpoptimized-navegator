@@ -13,6 +13,7 @@ internal sealed partial class MainForm
     private readonly ContextMenuStrip _translateMenu = new();
     private readonly ContextMenuStrip _tabMenu = new();
     private ToolStripMenuItem? _showOriginal;
+    private ToolStripMenuItem? _restoreItem;
     private ToolStripRenderer? _menuRenderer;
 
     private static ToolStripMenuItem AddItem(
@@ -45,6 +46,7 @@ internal sealed partial class MainForm
         AddItem(items, "Nueva pestaña", "Ctrl+T", () => Run(OpenBlankTabAsync));
         AddItem(items, "Reabrir pestaña cerrada", "Ctrl+Shift+T", () => Run(ReopenTabAsync));
         AddItem(items, "Buscar pestañas", "Ctrl+Shift+A", ShowTabList);
+        _restoreItem = AddItem(items, "Restaurar la sesión anterior", "", RestoreSession);
         items.Add(new ToolStripSeparator());
         AddItem(items, "Historial", "Ctrl+H", ShowHistory);
         AddItem(items, "Favoritos", "Ctrl+Shift+O", ShowFavorites);
@@ -72,13 +74,14 @@ internal sealed partial class MainForm
             AddItem(engines, engine, "", () => ChooseEngine(engine), () => _settings.SearchEngine == engine);
         }
 
-        var video = AddSubmenu(settings, "Video (si se congela)").DropDownItems;
+        var video = AddSubmenu(settings, "Aceleración de video").DropDownItems;
         foreach (var mode in Settings.VideoModes.Keys)
         {
             AddItem(video, mode, "", () => ChooseVideoMode(mode), () => _settings.VideoMode == mode);
         }
 
         AddItem(settings, "Modo ahorro (suspender tras 1 minuto)", "", ToggleBatterySaver, () => _settings.BatterySaver);
+        AddItem(settings, "Recuperar las pestañas al abrir", "", ToggleRestoreOnStart, () => _settings.RestoreOnStart);
         AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
         settings.Add(new ToolStripSeparator());
         AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
@@ -145,8 +148,7 @@ internal sealed partial class MainForm
 
         // La "fecha" es la posición: distingue pestañas iguales. La ventana lista del final al principio.
         var entries = tabs
-            .Select((tab, i) => new Entry(
-                tab.IsHome ? "" : tab.View.CoreWebView2?.Source ?? "", tab.Title, new DateTime(i)))
+            .Select((tab, i) => new Entry(IsWeb(tab.Url) ? tab.Url : "", tab.Title, new DateTime(i)))
             .Reverse()
             .ToList();
 
@@ -174,6 +176,7 @@ internal sealed partial class MainForm
     private void ShowMenu()
     {
         RefreshChecks(_menu.Items);
+        if (_restoreItem is not null) _restoreItem.Enabled = _previous is not null;
         ShowUnder(_menu, _menuButton);
     }
 
@@ -236,6 +239,12 @@ internal sealed partial class MainForm
     private void ToggleBatterySaver()
     {
         _settings.BatterySaver = !_settings.BatterySaver;
+        SaveSettings();
+    }
+
+    private void ToggleRestoreOnStart()
+    {
+        _settings.RestoreOnStart = !_settings.RestoreOnStart;
         SaveSettings();
     }
 
@@ -482,6 +491,8 @@ internal sealed partial class MainForm
         if (answer != DialogResult.Yes) return;
 
         await core.Profile.ClearBrowsingDataAsync();
+        _store?.DeleteSession(); // La lista de pestañas guardadas también es historial.
+        _previous = null;
         _closed.Clear();
         _store?.ClearHistory();
         RefreshHome();
@@ -644,7 +655,7 @@ internal sealed partial class MainForm
             if (silent || IsDisposed) return;
 
             var reason = ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
-                ? "Las descargas no son públicas todavía."
+                ? "Todavía no hay una versión estable disponible para descargar."
                 : ex.Message;
             MessageBox.Show(this, "No se pudo actualizar.\n" + reason, "LarpOptimized");
             UpdateWindowTitle();
