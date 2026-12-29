@@ -11,6 +11,7 @@ internal sealed partial class MainForm
     private readonly ContextMenuStrip _menu = new();
     private readonly ContextMenuStrip _shieldMenu = new();
     private readonly ContextMenuStrip _translateMenu = new();
+    private readonly ContextMenuStrip _tabMenu = new();
     private ToolStripMenuItem? _showOriginal;
     private ToolStripRenderer? _menuRenderer;
 
@@ -38,10 +39,12 @@ internal sealed partial class MainForm
         _menu.Closed += ReturnToPage;
         _shieldMenu.Closed += ReturnToPage;
         _translateMenu.Closed += ReturnToPage;
+        _tabMenu.Closed += ReturnToPage;
 
         var items = _menu.Items;
         AddItem(items, "Nueva pestaña", "Ctrl+T", () => Run(OpenBlankTabAsync));
         AddItem(items, "Reabrir pestaña cerrada", "Ctrl+Shift+T", () => Run(ReopenTabAsync));
+        AddItem(items, "Buscar pestañas", "Ctrl+Shift+A", ShowTabList);
         items.Add(new ToolStripSeparator());
         AddItem(items, "Historial", "Ctrl+H", ShowHistory);
         AddItem(items, "Favoritos", "Ctrl+Shift+O", ShowFavorites);
@@ -115,6 +118,51 @@ internal sealed partial class MainForm
         _menu.Close();
         _shieldMenu.Close();
         _translateMenu.Close();
+        _tabMenu.Close();
+    }
+
+    private void ShowTabMenu(BrowserTab tab, Point location)
+    {
+        while (_tabMenu.Items.Count > 0) _tabMenu.Items[0].Dispose();
+
+        var items = _tabMenu.Items;
+        AddItem(items, "Cerrar pestaña", "Ctrl+W", () => CloseTab(tab));
+        AddItem(items, "Cerrar las demás pestañas", "", () => CloseOtherTabs(tab)).Enabled = _tabs.Count > 1;
+        if (tab.IsPlayingAudio || tab.IsMuted)
+        {
+            items.Add(new ToolStripSeparator());
+            AddItem(items, tab.IsMuted ? "Activar sonido" : "Silenciar", "", tab.ToggleMute);
+        }
+
+        if (_menuRenderer is not null) ThemeMenu(_tabMenu, _menuRenderer);
+        _menuButton.Focus(); // Igual que en ShowUnder: el teclado tiene que llegar al menú.
+        _tabMenu.Show(_strip, location);
+    }
+
+    private void ShowTabList()
+    {
+        var tabs = _tabs.ToList();
+
+        // La "fecha" es la posición: distingue pestañas iguales. La ventana lista del final al principio.
+        var entries = tabs
+            .Select((tab, i) => new Entry(
+                tab.IsHome ? "" : tab.View.CoreWebView2?.Source ?? "", tab.Title, new DateTime(i)))
+            .Reverse()
+            .ToList();
+
+        void CloseEntry(Entry entry)
+        {
+            if (_tabs.Count == 1) return;
+
+            CloseTab(tabs[(int)entry.Date.Ticks]);
+            entries.Remove(entry);
+        }
+
+        using var dialog = new ListDialog("Pestañas abiertas", entries, CloseEntry, _theme, "cierra") { Icon = Icon };
+        if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Selected is not { } chosen) return;
+
+        SelectTab(tabs[(int)chosen.Date.Ticks]);
+        _active?.View.Focus();
     }
 
     // Al salir de un menú con Esc, el teclado vuelve a la página.
@@ -396,24 +444,24 @@ internal sealed partial class MainForm
 
     private void ShowHistory()
     {
-        if (_store is { } store) ShowList("Historial", store.History, store.RemoveVisit);
+        if (_store is { } store) ShowList("Historial", store.History, entry => store.RemoveVisit(entry.Url));
     }
 
     private void ShowFavorites()
     {
         if (_store is { } store)
         {
-            ShowList("Favoritos", store.Favorites, url => store.ToggleFavorite(url, ""));
+            ShowList("Favoritos", store.Favorites, entry => store.ToggleFavorite(entry.Url, ""));
         }
     }
 
-    private void ShowList(string title, IReadOnlyList<Entry> entries, Action<string> remove)
+    private void ShowList(string title, IReadOnlyList<Entry> entries, Action<Entry> remove)
     {
         using var dialog = new ListDialog(title, entries, remove, _theme) { Icon = Icon };
         var accepted = dialog.ShowDialog(this) == DialogResult.OK;
         UpdateToolbar();
 
-        if (accepted && dialog.SelectedUrl is { } url) Navigate(url);
+        if (accepted && dialog.Selected is { } entry) Navigate(entry.Url);
         else RefreshHome();
     }
 
@@ -524,12 +572,15 @@ internal sealed partial class MainForm
             Keys.Control | Keys.L => FocusAddressBar,
             Keys.Control | Keys.D => ToggleFavorite,
             Keys.Control | Keys.H => ShowHistory,
+            Keys.Control | Keys.Shift | Keys.A => ShowTabList,
             Keys.Control | Keys.Shift | Keys.O => ShowFavorites,
             Keys.Control | Keys.J => ShowDownloads,
             Keys.Control | Keys.Shift | Keys.Delete => () => Run(ClearDataAsync),
             Keys.Alt | Keys.F => ShowMenu,
             Keys.Alt | Keys.Home => GoHome,
             Keys.F11 => () => SetFullScreen(!_fullScreen),
+            _ when (keys & Keys.Modifiers) == Keys.Control && (keys & Keys.KeyCode) is >= Keys.D1 and <= Keys.D9
+                => () => JumpToTab((keys & Keys.KeyCode) - Keys.D1),
             _ => null,
         };
         if (action is null) return false;

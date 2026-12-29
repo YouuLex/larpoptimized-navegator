@@ -127,6 +127,8 @@ internal sealed partial class MainForm : Form
         _strip.TabClosed += CloseTab;
         _strip.MuteClicked += tab => tab.ToggleMute();
         _strip.NewTabClicked += () => Run(OpenBlankTabAsync);
+        _strip.ListClicked += ShowTabList;
+        _strip.MenuRequested += ShowTabMenu;
         _address.KeyDown += OnAddressKeyDown;
         _timer.Tick += (_, _) => Run(OnTimerAsync);
         Shown += (_, _) => Run(StartAsync);

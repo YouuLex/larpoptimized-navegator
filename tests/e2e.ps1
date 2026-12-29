@@ -9,7 +9,7 @@ if (!(Test-Path $exe)) { throw 'No se instaló el programa' }
 if (!(Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'LarpOptimized.lnk'))) { throw 'Falta el acceso directo del escritorio' }
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w); }'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Win { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, int data, IntPtr extra); }'
 
 function Shot($number) {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -32,6 +32,27 @@ function TypeKeys($text, $wait) {
     [Win]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
     [System.Windows.Forms.SendKeys]::SendWait($text)
     Start-Sleep -Seconds $wait
+}
+
+# Ratón y comprobaciones para la barra de pestañas.
+function Click($x, $down = 2, $up = 4) {
+    [Win]::SetCursorPos($x, 46) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [Win]::mouse_event($down, 0, 0, 0, [IntPtr]::Zero)
+    [Win]::mouse_event($up, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+}
+
+function TabCount { [int](node -e "fetch('http://127.0.0.1:9222/json').then(r=>r.json()).then(t=>console.log(t.filter(x=>x.type==='page').length))") }
+
+function Check($name, $ok, $detail) {
+    if ($ok) { Write-Host "E2E OK: $name" }
+    else { Write-Host "E2E FALLO: $name ($detail)"; $script:problems += $name }
+}
+
+function CheckTitle($name, $part) {
+    $app.Refresh()
+    Check $name ($app.MainWindowTitle -like "*$part*") $app.MainWindowTitle
 }
 
 # El equipo de pruebas corre como administrador: el motor ignora las variables de entorno y solo acepta esta clave.
@@ -74,6 +95,43 @@ $copies = @(Get-Process LarpOptimized -ErrorAction SilentlyContinue).Count
 if ($copies -eq 1) { Write-Host 'E2E OK: abrirlo otra vez no crea una segunda copia' }
 else { $problems += "Hay $copies copias abiertas" }
 Shot 5
+
+$width = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width
+TypeKeys '^2' 2
+CheckTitle 'Ctrl+2 va a la segunda pestaña' 'Wikipedia'
+TypeKeys '^9' 2
+foreach ($i in 1..12) { TypeKeys '^t' 2 }
+$count = TabCount
+Check 'hay 16 pestañas' ($count -eq 16) $count
+Shot 6
+
+# La X de la pestaña activa queda pegada a los botones; se pulsa dos veces en el mismo sitio.
+Click ($width - 88)
+Click ($width - 88)
+$count = TabCount
+Check 'la X cierra dos veces seguidas sin mover el ratón' ($count -eq 14) $count
+
+[Win]::SetCursorPos(300, 46) | Out-Null
+foreach ($i in 1..16) { [Win]::mouse_event(0x800, 0, 0, 120, [IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
+Start-Sleep -Seconds 1
+Shot 7
+Click 200
+CheckTitle 'la rueda lleva al principio y se puede elegir una pestaña' 'Wikipedia'
+
+Click ($width - 22)
+Shot 8
+[System.Windows.Forms.SendKeys]::SendWait('github')
+Start-Sleep -Seconds 1
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Start-Sleep -Seconds 2
+CheckTitle 'el buscador de pestañas cambia a la elegida' 'GitHub'
+
+Click 300 8 16
+Shot 9
+TypeKeys '{DOWN}{DOWN}{ENTER}' 4
+$count = TabCount
+Check 'cerrar las demás deja una pestaña' ($count -eq 1) $count
+CheckTitle 'queda la pestaña elegida' 'GitHub'
 
 $app.Refresh()
 $app.CloseMainWindow() | Out-Null

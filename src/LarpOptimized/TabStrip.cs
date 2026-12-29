@@ -2,7 +2,8 @@ using System.Drawing.Drawing2D;
 
 namespace LarpOptimized;
 
-// Barra de pestañas dibujada a mano: las pestañas se encogen y cada una tiene sus botones.
+// Barra de pestañas dibujada a mano: las pestañas se encogen hasta un mínimo legible
+// y, si no caben, la barra se desplaza con la rueda.
 internal sealed class TabStrip : Control
 {
     private const string CloseGlyph = "\uE8BB";
@@ -10,6 +11,7 @@ internal sealed class TabStrip : Control
     private const string SpeakerGlyph = "\uE767";
     private const string MutedGlyph = "\uE74F";
     private const string GlobeGlyph = "\uE774";
+    private const string ListGlyph = "\uE70D";
 
     private readonly IReadOnlyList<BrowserTab> _tabs;
     private readonly ToolTip _toolTip = new();
@@ -18,6 +20,8 @@ internal sealed class TabStrip : Control
     private Theme _theme = Theme.All[0];
     private Point _mouse = new(-1, -1);
     private int _hovered = -1;
+    private int _scroll;
+    private string _help = "";
 
     public TabStrip(IReadOnlyList<BrowserTab> tabs)
     {
@@ -33,6 +37,8 @@ internal sealed class TabStrip : Control
     public event Action<BrowserTab>? TabClosed;
     public event Action<BrowserTab>? MuteClicked;
     public event Action? NewTabClicked;
+    public event Action? ListClicked;
+    public event Action<BrowserTab, Point>? MenuRequested;
 
     public void SetTheme(Theme theme)
     {
@@ -45,10 +51,20 @@ internal sealed class TabStrip : Control
 
     private int TabWidth => _tabs.Count == 0
         ? 0
-        : Math.Max(0, Math.Min(Scaled(240), (Width - Scaled(46)) / _tabs.Count));
+        : Math.Clamp((Width - Scaled(46)) / _tabs.Count, Scaled(130), Scaled(240));
+
+    private bool Overflows => _tabs.Count * TabWidth > Width - Scaled(46);
+
+    // Zona donde se ven las pestañas; si no caben, quedan fijos los botones de la derecha.
+    private Rectangle Viewport =>
+        new(Scaled(6), 0, Overflows ? Math.Max(0, Width - Scaled(78)) : _tabs.Count * TabWidth, Height);
+
+    private int MaxScroll => Math.Max(0, _tabs.Count * TabWidth - Viewport.Width);
+
+    private int Offset => Math.Clamp(_scroll, 0, MaxScroll);
 
     private Rectangle TabBounds(int index) =>
-        new(Scaled(6) + index * TabWidth, Scaled(6), TabWidth, Height - Scaled(6));
+        new(Scaled(6) + index * TabWidth - Offset, Scaled(6), TabWidth, Height - Scaled(6));
 
     private Rectangle CloseBounds(Rectangle tab) =>
         new(tab.Right - Scaled(26), tab.Top + (tab.Height - Scaled(20)) / 2, Scaled(20), Scaled(20));
@@ -56,22 +72,47 @@ internal sealed class TabStrip : Control
     private Rectangle MuteBounds(Rectangle tab) =>
         new(tab.Left + Scaled(30), tab.Top + (tab.Height - Scaled(20)) / 2, Scaled(20), Scaled(20));
 
-    private Rectangle PlusBounds =>
-        new(Scaled(10) + _tabs.Count * TabWidth, Scaled(9), Scaled(28), Scaled(28));
+    private Rectangle PlusBounds => new(Viewport.Right + Scaled(4), Scaled(9), Scaled(28), Scaled(28));
 
-    private bool ShowsClose(BrowserTab tab) => TabWidth >= Scaled(tab.IsActive ? 40 : 80);
+    private Rectangle ListBounds => Overflows
+        ? new Rectangle(Viewport.Right + Scaled(36), Scaled(9), Scaled(28), Scaled(28))
+        : Rectangle.Empty;
 
-    private bool ShowsSpeaker(BrowserTab tab) => (tab.IsPlayingAudio || tab.IsMuted) && TabWidth >= Scaled(100);
+    private static bool ShowsSpeaker(BrowserTab tab) => tab.IsPlayingAudio || tab.IsMuted;
+
+    // Desplaza la barra lo justo para que la pestaña se vea entera.
+    public void Reveal(BrowserTab? tab)
+    {
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            if (_tabs[i] != tab) continue;
+
+            var left = i * TabWidth;
+            _scroll = Math.Max(Math.Min(Offset, left), left + TabWidth - Viewport.Width);
+        }
+
+        Invalidate();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        Reveal(_tabs.FirstOrDefault(t => t.IsActive));
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
+        var viewport = Viewport;
+        g.SetClip(viewport);
         for (var i = 0; i < _tabs.Count; i++)
         {
             var tab = _tabs[i];
             var bounds = TabBounds(i);
+            if (bounds.Right < viewport.Left || bounds.Left > viewport.Right) continue;
+
             var highlighted = tab.IsActive || i == _hovered;
 
             if (highlighted && bounds.Width > 0)
@@ -89,33 +130,32 @@ internal sealed class TabStrip : Control
             DrawContent(g, tab, bounds);
         }
 
+        g.ResetClip();
         DrawButton(g, PlusBounds, PlusGlyph, _icons);
+        if (Overflows) DrawButton(g, ListBounds, ListGlyph, _icons);
     }
 
     private void DrawContent(Graphics g, BrowserTab tab, Rectangle bounds)
     {
         var left = bounds.Left + Scaled(10);
-        var right = bounds.Right - Scaled(ShowsClose(tab) ? 28 : 6);
+        var right = bounds.Right - Scaled(28);
 
-        if (bounds.Width >= Scaled(60))
+        var icon = new Rectangle(left, bounds.Top + (bounds.Height - Scaled(16)) / 2, Scaled(16), Scaled(16));
+        if (tab.IsLoading)
         {
-            var icon = new Rectangle(left, bounds.Top + (bounds.Height - Scaled(16)) / 2, Scaled(16), Scaled(16));
-            if (tab.IsLoading)
-            {
-                using var dot = new SolidBrush(_theme.Logo);
-                g.FillEllipse(dot, Rectangle.Inflate(icon, -Scaled(4), -Scaled(4)));
-            }
-            else if (tab.Icon is not null)
-            {
-                g.DrawImage(tab.Icon, icon);
-            }
-            else
-            {
-                DrawText(g, GlobeGlyph, _icons, Rectangle.Inflate(icon, Scaled(3), Scaled(3)), _theme.Muted, true);
-            }
-
-            left += Scaled(22);
+            using var dot = new SolidBrush(_theme.Logo);
+            g.FillEllipse(dot, Rectangle.Inflate(icon, -Scaled(4), -Scaled(4)));
         }
+        else if (tab.Icon is not null)
+        {
+            g.DrawImage(tab.Icon, icon);
+        }
+        else
+        {
+            DrawText(g, GlobeGlyph, _icons, Rectangle.Inflate(icon, Scaled(3), Scaled(3)), _theme.Muted, true);
+        }
+
+        left += Scaled(22);
 
         if (ShowsSpeaker(tab))
         {
@@ -134,12 +174,12 @@ internal sealed class TabStrip : Control
                 false);
         }
 
-        if (ShowsClose(tab)) DrawButton(g, CloseBounds(bounds), CloseGlyph, _smallIcons);
+        DrawButton(g, CloseBounds(bounds), CloseGlyph, _smallIcons);
     }
 
     private static void DrawText(Graphics g, string text, Font font, Rectangle bounds, Color color, bool centered) =>
         TextRenderer.DrawText(g, text, font, bounds, color,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix
+            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping
             | (centered ? TextFormatFlags.HorizontalCenter : TextFormatFlags.EndEllipsis));
 
     private void DrawButton(Graphics g, Rectangle bounds, string glyph, Font font)
@@ -166,6 +206,8 @@ internal sealed class TabStrip : Control
 
     private int IndexAt(Point point)
     {
+        if (!Viewport.Contains(point)) return -1;
+
         for (var i = 0; i < _tabs.Count; i++)
         {
             if (TabBounds(i).Contains(point)) return i;
@@ -178,13 +220,27 @@ internal sealed class TabStrip : Control
     {
         base.OnMouseMove(e);
         _mouse = e.Location;
+        UpdateHover();
+    }
 
-        var index = IndexAt(e.Location);
-        if (index != _hovered)
-        {
-            _hovered = index;
-            _toolTip.SetToolTip(this, index < 0 ? "" : _tabs[index].Title);
-        }
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (!Overflows) return;
+
+        // Una muesca de la rueda avanza una pestaña.
+        _scroll = Math.Clamp(Offset - e.Delta * TabWidth / 120, 0, MaxScroll);
+        UpdateHover();
+    }
+
+    private void UpdateHover()
+    {
+        _hovered = IndexAt(_mouse);
+        var help = _hovered >= 0 ? _tabs[_hovered].Title
+            : PlusBounds.Contains(_mouse) ? "Nueva pestaña (Ctrl+T)"
+            : ListBounds.Contains(_mouse) ? "Buscar pestañas (Ctrl+Shift+A)"
+            : "";
+        if (help != _help) _toolTip.SetToolTip(this, _help = help);
 
         Invalidate();
     }
@@ -207,14 +263,24 @@ internal sealed class TabStrip : Control
             return;
         }
 
+        if (e.Button == MouseButtons.Left && ListBounds.Contains(e.Location))
+        {
+            ListClicked?.Invoke();
+            return;
+        }
+
         var index = IndexAt(e.Location);
         if (index < 0) return;
 
         var tab = _tabs[index];
         var bounds = TabBounds(index);
 
-        if (e.Button == MouseButtons.Middle
-            || (e.Button == MouseButtons.Left && ShowsClose(tab) && CloseBounds(bounds).Contains(e.Location)))
+        if (e.Button == MouseButtons.Right)
+        {
+            MenuRequested?.Invoke(tab, e.Location);
+        }
+        else if (e.Button == MouseButtons.Middle
+            || (e.Button == MouseButtons.Left && CloseBounds(bounds).Contains(e.Location)))
         {
             TabClosed?.Invoke(tab);
         }
