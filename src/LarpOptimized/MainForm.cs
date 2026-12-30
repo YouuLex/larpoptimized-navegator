@@ -31,6 +31,7 @@ internal sealed partial class MainForm : Form
     private readonly int _showMessage;
     private readonly bool _recovered;
     private readonly List<string> _pendingLinks;
+    private readonly int _memoryMb;
     private readonly CancellationTokenSource _closing = new();
     private readonly List<BrowserTab> _tabs = [];
     private readonly Stack<string> _closed = new();
@@ -76,12 +77,13 @@ internal sealed partial class MainForm : Form
     private bool _updating;
     private bool _themeIcon;
 
-    public MainForm(TimeSpan? suspendOverride, int showMessage, bool recovered, List<string> links)
+    public MainForm(TimeSpan? suspendOverride, int showMessage, bool recovered, List<string> links, int memoryMb)
     {
         _suspendOverride = suspendOverride;
         _showMessage = showMessage;
         _recovered = recovered;
         _pendingLinks = links;
+        _memoryMb = memoryMb;
         _settings = Settings.Load(_folder);
 
         SuspendLayout();
@@ -140,6 +142,7 @@ internal sealed partial class MainForm : Form
         _strip.ListClicked += ShowTabList;
         _strip.MenuRequested += ShowTabMenu;
         _address.KeyDown += OnAddressKeyDown;
+        BuildSuggestions();
         _timer.Tick += (_, _) => Run(OnTimerAsync);
         Shown += (_, _) => Run(StartAsync);
         FormClosing += (_, _) =>

@@ -15,6 +15,7 @@ internal sealed partial class MainForm
     private readonly ContextMenuStrip _tabMenu = new();
     private ToolStripMenuItem? _showOriginal;
     private ToolStripMenuItem? _restoreItem;
+    private ToolStripMenuItem? _saverItem;
     private ToolStripRenderer? _menuRenderer;
 
     private static ToolStripMenuItem AddItem(
@@ -82,7 +83,7 @@ internal sealed partial class MainForm
             AddItem(video, mode, "", () => ChooseVideoMode(mode), () => _settings.VideoMode == mode);
         }
 
-        AddItem(settings, "Modo ahorro (suspender tras 1 minuto)", "", ToggleBatterySaver, () => _settings.BatterySaver);
+        _saverItem = AddItem(settings, SaverText, "", ToggleBatterySaver, () => SaverOn);
         AddItem(settings, "Recuperar las pestañas al abrir", "", ToggleRestoreOnStart, () => _settings.RestoreOnStart);
         AddItem(settings, "Ofrecer guardar contraseñas", "", ToggleSavePasswords, () => _settings.SavePasswords);
         AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
@@ -127,6 +128,7 @@ internal sealed partial class MainForm
         _translateMenu.Close();
         _tabMenu.Close();
         _keyMenu.Close();
+        _suggestions.Hide();
     }
 
     private void ShowTabMenu(BrowserTab tab, Point location)
@@ -181,6 +183,7 @@ internal sealed partial class MainForm
     private void ShowMenu()
     {
         RefreshChecks(_menu.Items);
+        if (_saverItem is not null) _saverItem.Text = SaverText;
         if (_restoreItem is not null) _restoreItem.Enabled = _previous is not null;
         ShowUnder(_menu, _menuButton);
     }
@@ -241,9 +244,18 @@ internal sealed partial class MainForm
         Core?.Reload();
     }
 
+    // En equipos de 4 GB o menos (con margen: Windows ve algo menos) se activa solo.
+    private bool LowMemory => _memoryMb is > 0 and <= 4608;
+
+    private bool SaverOn => _settings.SaverChoice ?? (_settings.BatterySaver || LowMemory);
+
+    private string SaverText => _settings.SaverChoice is null && LowMemory
+        ? "Modo ahorro (automático: poca RAM)"
+        : "Modo ahorro (suspender tras 1 minuto)";
+
     private void ToggleBatterySaver()
     {
-        _settings.BatterySaver = !_settings.BatterySaver;
+        _settings.SaverChoice = !SaverOn;
         SaveSettings();
     }
 
@@ -517,7 +529,8 @@ internal sealed partial class MainForm
     private void ShowAbout() =>
         MessageBox.Show(this,
             $"LarpOptimized {typeof(MainForm).Assembly.GetName().Version?.ToString(3)}\n"
-            + $"Motor: WebView2 {_environment?.BrowserVersionString}\n\n"
+            + $"Motor: WebView2 {_environment?.BrowserVersionString}\n"
+            + $"Memoria del equipo: {_memoryMb / 1024.0:0.#} GB\n\n"
             + "Navegador ligero para Windows 10 y 11.",
             "Acerca de LarpOptimized");
 
@@ -600,9 +613,20 @@ internal sealed partial class MainForm
 
     private void OnAddressKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyCode == Keys.Escape)
+        if (_suggestions.Visible && e.KeyCode is Keys.Down or Keys.Up)
         {
             e.SuppressKeyPress = true;
+            _suggestions.Step(e.KeyCode == Keys.Down ? 1 : -1);
+        }
+        else if (e.KeyCode == Keys.Escape)
+        {
+            e.SuppressKeyPress = true;
+            if (_suggestions.Visible) // El primer Esc solo cierra la lista.
+            {
+                _suggestions.Hide();
+                return;
+            }
+
             _address.Modified = false;
             UpdateToolbar();
             _address.SelectAll();
@@ -610,6 +634,13 @@ internal sealed partial class MainForm
         else if (e.KeyCode == Keys.Enter)
         {
             e.SuppressKeyPress = true;
+            if (_suggestions.Selected is { } chosen)
+            {
+                OpenSuggestion(chosen);
+                return;
+            }
+
+            _suggestions.Hide();
             var text = _address.Text;
             if (string.IsNullOrWhiteSpace(text)) return;
 

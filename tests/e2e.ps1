@@ -308,13 +308,49 @@ Start-Process $exe -ArgumentList '"javascript:alert(1)"'
 Start-Sleep -Seconds 6
 CheckTitle 'un argumento que no es una página se ignora' 'Nueva pestaña'
 
+# Sugerencias de la barra: salen del historial y los favoritos.
+TypeKeys '^l' 1
+TypeKeys 'git' 3
+Shot 16
+TypeKeys '{DOWN}{ENTER}' 8
+CheckTitle 'con las flechas y Enter se abre la sugerencia' 'GitHub'
+TypeKeys '^l' 1
+TypeKeys 'wiki' 3
+# Clic en la primera fila de la lista, justo debajo de la barra.
+[Win]::SetCursorPos(400, 119) | Out-Null
+Start-Sleep -Milliseconds 500
+[Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+[Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Seconds 8
+CheckTitle 'al hacer clic en una sugerencia se abre' 'Wikipedia'
+
+TypeKeys '%f' 2
+ClickUI 'Acerca de LarpOptimized'
+Shot 18
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Start-Sleep -Seconds 1
+
 # El menú abre la configuración de Windows; la captura muestra a qué página llega.
 TypeKeys '%f' 2
 ClickUI 'Ajustes'
+Check 'con mucha RAM el modo ahorro no se activa solo' ([bool](FindUI 'Modo ahorro (suspender tras 1 minuto)')) 'texto del menú'
 ClickUI 'Usar como navegador predeterminado…'
 Start-Sleep -Seconds 8
 Shot 15
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+CloseBrowser
+
+# Un equipo de 4 GB se simula con un parámetro de prueba.
+$script:app = Start-Process $exe -ArgumentList '--ram-mb=4096' -PassThru
+Start-Sleep -Seconds 12
+$app.Refresh()
+[Win]::ShowWindow($app.MainWindowHandle, 3) | Out-Null
+TypeKeys '%f' 2
+ClickUI 'Ajustes'
+Check 'con 4 GB el modo ahorro se activa solo' ([bool](FindUI 'Modo ahorro (automático: poca RAM)')) 'texto del menú'
+Shot 17
+[System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}')
+Start-Sleep -Seconds 2
 CloseBrowser
 Stop-Process -Id $server.Id
 

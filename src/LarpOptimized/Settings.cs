@@ -18,7 +18,9 @@ internal sealed class Settings
     public string SearchEngine { get; set; } = "Google";
     public string VideoMode { get; set; } = "Normal";
     public bool BlockAds { get; set; } = true;
-    public bool BatterySaver { get; set; }
+    // Modo ahorro: sin elección (null) se activa solo en equipos con poca memoria.
+    public bool? SaverChoice { get; set; }
+    public bool BatterySaver { get; set; } // Ajuste de versiones anteriores.
     public bool RestoreOnStart { get; set; }
     public bool SavePasswords { get; set; } = true;
     public long BlockedTotal { get; set; }

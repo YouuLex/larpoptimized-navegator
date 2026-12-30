@@ -16,6 +16,8 @@ C#, WinForms y WebView2.
 - Favoritos, historial, descargas, zoom, imprimir, pantalla completa y temas.
 - Contraseñas: pregunta antes de guardar, rellena sola y se administran desde Menú → Contraseñas (llave en la
   barra de direcciones). Solo en páginas `https` y en formularios de la página principal, no dentro de marcos.
+- Sugerencias al escribir en la barra, sacadas del historial y los favoritos (flechas y Enter, o clic).
+- Modo ahorro automático en equipos con 4 GB de RAM o menos.
 - Puede ser el navegador predeterminado (Menú → Ajustes, con la versión instalada) y abre enlaces y archivos HTML.
 - Instalador (añade Microsoft Edge WebView2 si falta) y actualización desde el menú (requiere que el repositorio sea público).
 - Restaurar la sesión anterior, a mano o al abrir; las pestañas recuperadas cargan cuando se abren.

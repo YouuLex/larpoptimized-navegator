@@ -14,7 +14,7 @@ internal sealed partial class MainForm
     private bool _ready;
 
     private TimeSpan SuspendDelay =>
-        _suspendOverride ?? TimeSpan.FromMinutes(_settings.BatterySaver ? 1 : 5);
+        _suspendOverride ?? TimeSpan.FromMinutes(SaverOn ? 1 : 5);
 
     private async Task StartAsync()
     {
@@ -369,6 +369,7 @@ internal sealed partial class MainForm
         if (_active != tab)
         {
             SetFullScreen(false);
+            _suggestions.Hide();
             _address.Modified = false;
         }
 
