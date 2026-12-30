@@ -45,13 +45,12 @@ internal static class Weather
         return places;
     }
 
-    public static async Task<WeatherNow> CurrentAsync(Place place, CancellationToken cancel)
+    public static async Task<WeatherNow> CurrentAsync(Place place, bool fahrenheit, CancellationToken cancel)
     {
-        var metric = RegionInfo.CurrentRegion.IsMetric;
         var url = string.Create(CultureInfo.InvariantCulture,
             $"https://api.open-meteo.com/v1/forecast?latitude={place.Latitude}&longitude={place.Longitude}")
             + "&current=temperature_2m,weather_code,is_day&timezone=auto"
-            + (metric ? "" : "&temperature_unit=fahrenheit");
+            + (fahrenheit ? "&temperature_unit=fahrenheit" : "");
 
         using var document = JsonDocument.Parse(await Client.GetStringAsync(url, cancel));
         var current = document.RootElement.GetProperty("current");
@@ -60,7 +59,7 @@ internal static class Weather
         var (icon, text) = Describe(
             current.GetProperty("weather_code").GetInt32(), current.GetProperty("is_day").GetInt32() == 1);
 
-        return new WeatherNow(icon, $"{degrees} °{(metric ? "C" : "F")}", $"{text} · {place.Name}");
+        return new WeatherNow(icon, $"{degrees} °{(fahrenheit ? "F" : "C")}", $"{text} · {place.Name}");
     }
 
     private static string Text(JsonElement element, string name) =>

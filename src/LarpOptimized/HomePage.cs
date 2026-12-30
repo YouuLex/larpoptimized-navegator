@@ -47,8 +47,8 @@ internal static class HomePage
             <style>
               body { margin:0; min-height:100vh; font-family:'Segoe UI',sans-serif; color:var(--text);
                      background:linear-gradient(180deg,var(--top) 40%,var(--bottom)) fixed; }
-              main { max-width:780px; margin:0 auto; padding:11vh 20px 70px; text-align:center; }
-              main.con-widgets { padding-top:3vh; }
+              main { max-width:780px; margin:0 auto; padding:11vh 20px 16px; text-align:center; }
+              main.con-widgets { padding-top:2vh; }
               .widgets { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-bottom:26px; }
               .tarjeta { display:flex; flex-direction:column; justify-content:center; min-width:200px; padding:10px 22px;
                          border-radius:18px; background:var(--field); box-shadow:0 2px 14px #0000001f; }
@@ -72,18 +72,23 @@ internal static class HomePage
               nav img { width:26px; height:26px; object-fit:contain; }
               footer { margin-top:40px; font-size:12px; color:var(--muted); }
               footer strong { color:var(--text); }
+              footer a { color:inherit; }
               /* Con widgets se aprieta un poco para que quepa en pantallas pequeñas. */
-              main.con-widgets svg { width:52px; height:52px; }
-              main.con-widgets h1 { font-size:24px; margin:8px 0 18px; }
-              main.con-widgets h2 { margin:24px 0 8px; }
-              main.con-widgets footer { margin-top:24px; }
-              .credito { margin-top:12px; font-size:11px; color:var(--muted); }
-              .credito a { color:inherit; }
+              main.con-widgets .widgets { margin-bottom:14px; }
+              main.con-widgets .tarjeta { padding:6px 22px; }
+              main.con-widgets .tarjeta strong { font-size:28px; }
+              main.con-widgets svg { width:48px; height:48px; }
+              main.con-widgets h1 { font-size:22px; margin:6px 0 14px; }
+              main.con-widgets h2 { margin:18px 0 6px; }
+              main.con-widgets nav a { padding:8px 3px 6px; }
+              main.con-widgets footer { margin-top:16px; }
+              /* En ventanas estrechas el botón flotante no debe tapar el final. */
+              @media (max-width:1000px) { main { padding-bottom:60px; } }
               .personalizar { position:fixed; right:16px; bottom:14px; padding:8px 14px; border-radius:18px;
                               font-size:12px; text-decoration:none; color:var(--muted); background:var(--field);
                               box-shadow:0 1px 8px #0000002e; }
               .personalizar:hover { color:var(--text); }
-              body.fondo h1, body.fondo h2, body.fondo footer, body.fondo footer strong, body.fondo .credito
+              body.fondo h1, body.fondo h2, body.fondo footer, body.fondo footer strong
                   { color:#fff; text-shadow:0 1px 4px #000c; }
               body.fondo nav a { color:#fff; background:#0007; }
               body.fondo nav a:hover { background:#000a; }
@@ -129,16 +134,12 @@ internal static class HomePage
             .ToList();
         AppendLinks(html, "Recientes", recent, view.Icon);
 
-        if (view.Blocked > 0)
-        {
-            html.Append($"<footer><strong>{view.Blocked:N0}</strong> anuncios y rastreadores bloqueados</footer>");
-        }
+        var notes = new List<string>();
+        if (view.Blocked > 0) notes.Add($"<strong>{view.Blocked:N0}</strong> anuncios y rastreadores bloqueados");
 
-        // La licencia de los datos pide nombrar la fuente.
-        if (view.Weather is not null)
-        {
-            html.Append("""<div class="credito">Datos del clima: <a href="https://open-meteo.com/">Open-Meteo.com</a></div>""");
-        }
+        // La licencia de los datos del clima pide nombrar la fuente.
+        if (view.Weather is not null) notes.Add("""Clima: <a href="https://open-meteo.com/">Open-Meteo.com</a>""");
+        if (notes.Count > 0) html.Append($"<footer>{string.Join(" · ", notes)}</footer>");
 
         html.Append($"""</main><a class="personalizar" href="{CustomizeUrl}">⚙ Personalizar</a>""");
         if (view.Clock) html.Append($"<script>{ClockScript}</script>");

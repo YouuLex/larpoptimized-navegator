@@ -27,6 +27,8 @@ internal sealed class Settings
     public bool HomeClock { get; set; } = true;
     public bool HomeWeather { get; set; }
     public Place? WeatherPlace { get; set; }
+    // Sin elección (null) se usa la unidad de la región de Windows.
+    public bool? Fahrenheit { get; set; }
     public bool HomeFavorites { get; set; } = true;
     public bool HomeRecent { get; set; } = true;
     public string Background { get; set; } = Backgrounds.None;

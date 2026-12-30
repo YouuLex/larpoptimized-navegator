@@ -392,6 +392,14 @@ Keys '{ENTER}' 10
 $state = Inicio
 Check 'la tarjeta del clima muestra la temperatura' ($state.clima -match '°' -and $state.detalle -like '*Bogot*') "$($state.clima) / $($state.detalle)"
 
+# El equipo de pruebas usa la región de EE. UU. (°F): se cambia a la otra unidad.
+$unit = $state.clima.Substring($state.clima.Length - 1)
+Customize
+ClickUI 'Temperatura en °F'
+Start-Sleep -Seconds 8
+$state = Inicio
+Check 'la unidad de temperatura se puede cambiar' ($state.clima -match '°[CF]$' -and !$state.clima.EndsWith($unit)) "$unit -> $($state.clima)"
+
 Customize
 ClickUI 'Fondo'
 ClickUI 'Amanecer'
@@ -458,7 +466,7 @@ TypeKeys '^+{DEL}' 3
 Keys '{LEFT}{ENTER}' 3
 Keys '{ENTER}' 6
 $after = @(Get-ChildItem "$data\iconos" -ErrorAction SilentlyContinue).Count
-Check 'al borrar datos se borran los logos del historial' ($before -ge 3 -and $after -eq 1) "$before antes, $after después"
+Check 'al borrar datos se borran los logos del historial' ($before -ge 2 -and $after -eq 1) "$before antes, $after después"
 CloseBrowser
 
 $data = "$env:LOCALAPPDATA\LarpOptimized"

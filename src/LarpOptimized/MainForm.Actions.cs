@@ -662,6 +662,9 @@ internal sealed partial class MainForm
             Keys.Control | Keys.Shift | Keys.Delete => () => Run(ClearDataAsync),
             Keys.Alt | Keys.F => ShowMenu,
             Keys.Alt | Keys.Home => GoHome,
+            // También fuera de la página (p. ej. tras usar un menú), no solo dentro de ella.
+            Keys.Alt | Keys.Left => () => Core?.GoBack(),
+            Keys.Alt | Keys.Right => () => Core?.GoForward(),
             Keys.F11 => () => SetFullScreen(!_fullScreen),
             _ when (keys & Keys.Modifiers) == Keys.Control && (keys & Keys.KeyCode) is >= Keys.D1 and <= Keys.D9
                 => () => JumpToTab((keys & Keys.KeyCode) - Keys.D1),

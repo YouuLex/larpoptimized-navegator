@@ -322,7 +322,8 @@ internal sealed partial class MainForm
 
             using var image = Image.FromStream(stream);
             tab.SetIcon(new Bitmap(image));
-            if (IsWeb(page) && page == core.Source) _icons.Save(page, image);
+            // Sin logo propio el motor devuelve un globo genérico: ese no se guarda, se usa la inicial.
+            if (IsWeb(page) && page == core.Source && core.FaviconUri.Length > 0) _icons.Save(page, image);
         }
         catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
         {

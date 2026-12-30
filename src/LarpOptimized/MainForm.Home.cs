@@ -42,6 +42,8 @@ internal sealed partial class MainForm
             _homeVersion));
     }
 
+    private bool UsesFahrenheit => _settings.Fahrenheit ?? !RegionInfo.CurrentRegion.IsMetric;
+
     private void ShowHome(BrowserTab tab)
     {
         tab.View.CoreWebView2?.NavigateToString(HomeHtml());
@@ -112,11 +114,12 @@ internal sealed partial class MainForm
         if (_weatherBusy || DateTime.UtcNow < _weatherDue) return;
 
         _weatherBusy = true;
+        var fahrenheit = UsesFahrenheit;
         WeatherNow now;
         var wait = TimeSpan.FromMinutes(30);
         try
         {
-            now = await Weather.CurrentAsync(place, _closing.Token);
+            now = await Weather.CurrentAsync(place, fahrenheit, _closing.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException
             or JsonException or KeyNotFoundException or InvalidOperationException)
@@ -131,8 +134,8 @@ internal sealed partial class MainForm
 
         if (IsDisposed) return;
 
-        // Se cambió de ciudad mientras llegaba la respuesta.
-        if (_settings.WeatherPlace != place)
+        // Se cambió de ciudad o de unidad mientras llegaba la respuesta.
+        if (_settings.WeatherPlace != place || UsesFahrenheit != fahrenheit)
         {
             await RefreshWeatherAsync();
             return;
@@ -151,6 +154,7 @@ internal sealed partial class MainForm
         AddItem(items, "Mostrar el clima", "", ToggleWeather,
             () => _settings.HomeWeather && _settings.WeatherPlace is not null);
         AddItem(items, "Cambiar la ciudad del clima…", "", ChooseCity);
+        AddItem(items, "Temperatura en °F", "", ToggleUnit, () => UsesFahrenheit);
         AddItem(items, "Mostrar favoritos", "",
             () => ChangeHome(() => _settings.HomeFavorites = !_settings.HomeFavorites), () => _settings.HomeFavorites);
         AddItem(items, "Mostrar sitios recientes", "",
@@ -188,13 +192,26 @@ internal sealed partial class MainForm
         else ChangeHome(() => _settings.HomeWeather = !_settings.HomeWeather);
     }
 
+    private void ToggleUnit()
+    {
+        var fahrenheit = !UsesFahrenheit;
+        ForgetWeather();
+        ChangeHome(() => _settings.Fahrenheit = fahrenheit);
+    }
+
+    // La próxima vez se vuelve a consultar.
+    private void ForgetWeather()
+    {
+        _weather = null;
+        _weatherDue = default;
+    }
+
     private void ChooseCity()
     {
         using var dialog = new WeatherDialog(_theme) { Icon = Icon };
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Selected is not { } place) return;
 
-        _weather = null;
-        _weatherDue = default;
+        ForgetWeather();
         ChangeHome(() =>
         {
             _settings.WeatherPlace = place;
