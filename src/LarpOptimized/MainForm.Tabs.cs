@@ -25,6 +25,7 @@ internal sealed partial class MainForm
         {
             _store = new DataStore(_folder);
             _previous = _store.LoadSession();
+            TrimIcons();
             var options = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments = Settings.VideoModes.GetValueOrDefault(
@@ -200,6 +201,7 @@ internal sealed partial class MainForm
         {
             tab.SetLoading(false);
             if (tab == _active) UpdateToolbar();
+            if (tab.IsHome) Run(() => SyncHomeAsync(tab)); // Al volver con Atrás puede estar desactualizada.
         };
         core.DOMContentLoaded += async (_, _) =>
         {
@@ -258,6 +260,14 @@ internal sealed partial class MainForm
             return;
         }
 
+        if (e.Uri == HomePage.CustomizeUrl)
+        {
+            e.Cancel = true;
+            // Solo desde la página de inicio: una web no puede abrir este menú.
+            if (tab == _active && IsShowingHome(tab)) BeginInvoke(ShowHomeMenu);
+            return;
+        }
+
         // NavigateToString llega como "data:"; solo la página de inicio se carga así desde el programa.
         tab.IsHome = e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
         tab.PageHost = Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) ? uri.Host : "";
@@ -302,15 +312,17 @@ internal sealed partial class MainForm
         return IsWeb(url) ? url : AddressParser.Search(text, _settings.SearchEngine);
     }
 
-    private static async Task LoadIconAsync(BrowserTab tab, CoreWebView2 core)
+    private async Task LoadIconAsync(BrowserTab tab, CoreWebView2 core)
     {
         try
         {
+            var page = core.Source;
             using var stream = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
             if (tab.IsClosed) return;
 
             using var image = Image.FromStream(stream);
             tab.SetIcon(new Bitmap(image));
+            if (IsWeb(page) && page == core.Source) _icons.Save(page, image);
         }
         catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
         {
@@ -382,6 +394,7 @@ internal sealed partial class MainForm
         tab.Activate();
         _strip.Reveal(tab);
         UpdateToolbar();
+        if (tab.IsHome) Run(() => SyncHomeAsync(tab));
         if (tab.DeferredUrl is not null) Run(() => LoadDeferredAsync(tab));
     }
 
@@ -436,6 +449,7 @@ internal sealed partial class MainForm
     private async Task OnTimerAsync()
     {
         if (++_ticks % 6 == 0) SaveData(); // Cada 30 s, para no escribir en disco sin parar.
+        if (WindowState != FormWindowState.Minimized && _active is { IsHome: true }) Run(RefreshWeatherAsync);
         if (_suspending) return;
 
         _suspending = true;

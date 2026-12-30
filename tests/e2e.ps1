@@ -354,6 +354,113 @@ Start-Sleep -Seconds 2
 CloseBrowser
 Stop-Process -Id $server.Id
 
+# Página de inicio: logos de los sitios, reloj, clima y fondos.
+function Inicio { node tests/home.mjs estado | ConvertFrom-Json }
+function Keys($text, $wait) { [System.Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -Seconds $wait }
+# Clic de verdad en el botón "Personalizar", abajo a la derecha de la página.
+function Customize {
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [Win]::SetCursorPos($area.Right - 70, $area.Bottom - 30) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+}
+$data = "$env:LOCALAPPDATA\LarpOptimized"
+
+OpenBrowser
+Go 'https://es.wikipedia.org'
+Start-Sleep -Seconds 4
+Go 'https://example.com'
+Go 'https://github.com'
+Start-Sleep -Seconds 4
+TypeKeys '%{HOME}' 6
+$state = Inicio
+Check 'los sitios visitados muestran su logo' ($state.logos -ge 2) "$($state.logos) logos"
+Check 'el reloj marca la hora y la fecha' ($state.hora -match '\d{1,2}:\d{2}' -and $state.fecha) "$($state.hora) / $($state.fecha)"
+Shot 19
+Start-Sleep -Seconds 10
+$plain = Memory
+
+Customize
+Check 'el botón Personalizar abre las opciones' ([bool](FindUI 'Mostrar el clima')) 'sin menú'
+Shot 20
+ClickUI 'Mostrar el clima'
+Keys 'Bogota{ENTER}' 7
+Shot 21
+Keys '{ENTER}' 10
+$state = Inicio
+Check 'la tarjeta del clima muestra la temperatura' ($state.clima -match '°' -and $state.detalle -like '*Bogot*') "$($state.clima) / $($state.detalle)"
+
+Customize
+ClickUI 'Fondo'
+ClickUI 'Amanecer'
+$state = Inicio
+Check 'el fondo de color se aplica' ($state.fondo -eq 'fondo' -and $state.estilo -like '*#ff9a76*') $state.estilo
+Shot 22
+
+$picture = New-Object System.Drawing.Bitmap 3000, 2000
+$graphics = [System.Drawing.Graphics]::FromImage($picture)
+$area = New-Object System.Drawing.Rectangle 0, 0, 3000, 2000
+$brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $area, ([System.Drawing.Color]::SeaGreen), ([System.Drawing.Color]::MidnightBlue), 45
+$graphics.FillRectangle($brush, $area)
+$graphics.FillEllipse([System.Drawing.Brushes]::Gold, 2200, 250, 450, 450)
+$picture.Save('C:\larp-fondo.png', [System.Drawing.Imaging.ImageFormat]::Png)
+$graphics.Dispose(); $picture.Dispose()
+
+Customize
+ClickUI 'Fondo'
+ClickUI 'Elegir imagen…'
+Start-Sleep -Seconds 3
+Keys 'C:\larp-fondo.png{ENTER}' 7
+$size = (Get-Item "$data\fondo.jpg" -ErrorAction SilentlyContinue).Length
+Check 'la imagen propia se guarda reducida' ($size -gt 0 -and $size -le 500000) "$size bytes"
+$state = Inicio
+Check 'la imagen propia se ve de fondo' ($state.estilo -like '*data:image/jpeg*') $state.estilo
+Shot 23
+Start-Sleep -Seconds 10
+$heavy = Memory
+Write-Host "E2E MEMORIA inicio: $plain MB sin fondo ni clima, $heavy MB con imagen propia y clima"
+
+Customize
+ClickUI 'Mostrar reloj y fecha'
+$state = Inicio
+Check 'el reloj se puede quitar' (!$state.hora) $state.hora
+Customize
+ClickUI 'Mostrar reloj y fecha'
+
+CloseBrowser
+OpenBrowser
+Start-Sleep -Seconds 6
+$state = Inicio
+Check 'la personalización se conserva al reabrir' ($state.hora -and $state.clima -match '°' -and $state.estilo -like '*data:image/jpeg*') "$($state.hora) / $($state.clima)"
+
+# Cambio hecho mientras se está en una web: al volver con Atrás, el inicio ya está al día.
+Go 'https://example.com'
+TypeKeys '%f' 2
+ClickUI 'Ajustes'
+ClickUI 'Página de inicio'
+ClickUI 'Fondo'
+ClickUI 'Mar'
+TypeKeys '%{LEFT}' 6
+$state = Inicio
+Check 'al volver atrás el inicio está al día' ($state.estilo -like '*#0f2027*') $state.estilo
+Shot 24
+
+Go 'https://example.com'
+node tests/home.mjs atacar
+Start-Sleep -Seconds 3
+Check 'una web no puede abrir el menú de personalizar' (!(FindUI 'Mostrar el clima')) 'se abrió'
+
+# Al borrar los datos solo quedan los logos de los favoritos.
+$before = @(Get-ChildItem "$data\iconos" -ErrorAction SilentlyContinue).Count
+TypeKeys '^+{DEL}' 3
+Keys '{LEFT}{ENTER}' 3
+Keys '{ENTER}' 6
+$after = @(Get-ChildItem "$data\iconos" -ErrorAction SilentlyContinue).Count
+Check 'al borrar datos se borran los logos del historial' ($before -ge 3 -and $after -eq 1) "$before antes, $after después"
+CloseBrowser
+
 $data = "$env:LOCALAPPDATA\LarpOptimized"
 if (Test-Path "$data\errores.log") { Write-Host 'E2E AVISO: hay errores registrados'; Get-Content "$data\errores.log" -TotalCount 30 }
 if (Test-Path "$data\ajustes.json") { Write-Host "E2E ajustes: $(Get-Content "$data\ajustes.json" -Raw)" }

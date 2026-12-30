@@ -23,6 +23,13 @@ internal sealed class Settings
     public bool BatterySaver { get; set; } // Ajuste de versiones anteriores.
     public bool RestoreOnStart { get; set; }
     public bool SavePasswords { get; set; } = true;
+    // Página de inicio.
+    public bool HomeClock { get; set; } = true;
+    public bool HomeWeather { get; set; }
+    public Place? WeatherPlace { get; set; }
+    public bool HomeFavorites { get; set; } = true;
+    public bool HomeRecent { get; set; } = true;
+    public string Background { get; set; } = Backgrounds.None;
     public long BlockedTotal { get; set; }
     public List<string> AllowedSites { get; set; } = [];
 
@@ -38,6 +45,8 @@ internal sealed class Settings
                 loaded.AllowedSites ??= [];
                 loaded.SearchEngine ??= "Google";
                 loaded.VideoMode ??= "Normal";
+                loaded.Background ??= Backgrounds.None;
+                if (loaded.WeatherPlace is { Name: null } or { Region: null }) loaded.WeatherPlace = null;
                 return loaded;
             }
 

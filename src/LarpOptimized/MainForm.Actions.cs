@@ -88,6 +88,9 @@ internal sealed partial class MainForm
         AddItem(settings, "Ofrecer guardar contraseñas", "", ToggleSavePasswords, () => _settings.SavePasswords);
         AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
         AddItem(settings, "Usar como navegador predeterminado…", "", ChooseAsDefaultBrowser);
+        AddHomeItems(AddSubmenu(settings, "Página de inicio").DropDownItems);
+        AddHomeItems(_homeMenu.Items);
+        _homeMenu.Closed += ReturnToPage;
         settings.Add(new ToolStripSeparator());
         AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
 
@@ -128,6 +131,7 @@ internal sealed partial class MainForm
         _translateMenu.Close();
         _tabMenu.Close();
         _keyMenu.Close();
+        _homeMenu.Close();
         _suggestions.Hide();
     }
 
@@ -315,6 +319,7 @@ internal sealed partial class MainForm
         _menuRenderer = new ToolStripProfessionalRenderer(new MenuColors(theme));
         ThemeMenu(_menu, _menuRenderer);
         ThemeMenu(_translateMenu, _menuRenderer);
+        ThemeMenu(_homeMenu, _menuRenderer);
         _addressBox.Invalidate(true);
         _toolbar.Invalidate();
         if (IsHandleCreated) theme.ApplyTitleBar(Handle);
@@ -342,7 +347,7 @@ internal sealed partial class MainForm
     private void ApplyPageTheme(BrowserTab tab)
     {
         var core = tab.View.CoreWebView2;
-        var blank = core is null || core.Source == "about:blank";
+        var blank = core is null || IsHomeAddress(core.Source);
         tab.View.DefaultBackgroundColor = blank ? _theme.Toolbar : Color.White;
         if (core is null) return;
 
@@ -415,7 +420,7 @@ internal sealed partial class MainForm
     private void UpdateToolbar()
     {
         var core = Core;
-        var url = core is null || core.Source == "about:blank" ? "" : core.Source;
+        var url = core is null || IsHomeAddress(core.Source) ? "" : core.Source;
         var favorite = _store?.IsFavorite(url) == true;
 
         _back.Enabled = core?.CanGoBack == true;
@@ -452,24 +457,6 @@ internal sealed partial class MainForm
         _toolTip.SetToolTip(_security, help);
     }
 
-    private void ShowHome(BrowserTab tab) =>
-        tab.View.CoreWebView2?.NavigateToString(HomePage.Build(
-            _theme,
-            _settings.SearchEngine,
-            _settings.BlockAds ? _settings.BlockedTotal : 0,
-            _store?.Favorites ?? [],
-            _store?.History ?? []));
-
-    private void GoHome()
-    {
-        if (_active is { } tab) ShowHome(tab);
-    }
-
-    private void RefreshHome()
-    {
-        if (_active is { IsHome: true } tab && tab.View.CoreWebView2?.Source == "about:blank") ShowHome(tab);
-    }
-
     private void ReloadOrStop()
     {
         if (_active?.IsLoading == true) Core?.Stop();
@@ -495,7 +482,7 @@ internal sealed partial class MainForm
 
     private void ToggleFavorite()
     {
-        if (Core is not { } core || core.Source == "about:blank") return;
+        if (Core is not { } core || IsHomeAddress(core.Source)) return;
 
         _store?.ToggleFavorite(core.Source, core.DocumentTitle);
         UpdateToolbar();
@@ -520,6 +507,7 @@ internal sealed partial class MainForm
     {
         using var dialog = new ListDialog(title, entries, remove, _theme) { Icon = Icon };
         var accepted = dialog.ShowDialog(this) == DialogResult.OK;
+        TrimIcons();
         UpdateToolbar();
 
         if (accepted && dialog.Selected is { } entry) Navigate(entry.Url);
@@ -560,6 +548,7 @@ internal sealed partial class MainForm
         _previous = null;
         _closed.Clear();
         _store?.ClearHistory();
+        TrimIcons(); // Quedan solo los logos de los favoritos.
         RefreshHome();
     }
 

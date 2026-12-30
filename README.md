@@ -10,6 +10,9 @@ C#, WinForms y WebView2.
 - Pestañas con icono, sonido y silencio; barra de direcciones con aviso de conexión no segura.
 - Con muchas pestañas: la barra se desplaza con la rueda, hay buscador de pestañas (Ctrl+Shift+A), "Cerrar las demás" con clic derecho y Ctrl+1 a Ctrl+9.
 - Página de inicio con buscador, favoritos y recientes. Buscador a elegir: Google, Bing, Brave o DuckDuckGo.
+- La página de inicio se personaliza (botón "Personalizar"): logos de los sitios, reloj y fecha, clima y
+  fondo (de color o una imagen tuya). El clima es de [Open-Meteo.com](https://open-meteo.com/) (datos CC BY 4.0;
+  su servicio gratuito es solo para uso no comercial). Está apagado hasta que elijas una ciudad.
 - Bloqueador de anuncios y rastreadores (escudo). No bloquea los anuncios de video de YouTube.
 - Traducir página (Google Translate; solo páginas públicas, la dirección se envía a Google).
 - Suspensión de pestañas inactivas y modo ahorro.
