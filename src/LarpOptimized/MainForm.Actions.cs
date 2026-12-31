@@ -14,6 +14,7 @@ internal sealed partial class MainForm
     private readonly ContextMenuStrip _translateMenu = new();
     private readonly ContextMenuStrip _tabMenu = new();
     private ToolStripMenuItem? _showOriginal;
+    private ToolStripMenuItem? _translateNote;
     private ToolStripMenuItem? _restoreItem;
     private ToolStripMenuItem? _saverItem;
     private ToolStripRenderer? _menuRenderer;
@@ -100,11 +101,17 @@ internal sealed partial class MainForm
 
         foreach (var (code, name) in Translator.Languages)
         {
-            AddItem(_translateMenu.Items, "Traducir al " + name.ToLowerInvariant(), "", () => Translate(code));
+            AddItem(_translateMenu.Items, "Traducir al " + name.ToLowerInvariant(), "", () => Translate(code),
+                () => _active?.Translation?.Language == code);
         }
 
         _translateMenu.Items.Add(new ToolStripSeparator());
         _showOriginal = AddItem(_translateMenu.Items, "Ver original", "", ShowOriginal);
+        _translateNote = new ToolStripMenuItem("El texto de la página se envía a Google");
+        _translateMenu.Items.Add(_translateNote);
+
+        _translateTimer.Tick += (_, _) => OnTranslateTimer();
+        WatchMenus();
     }
 
     private static void RefreshChecks(ToolStripItemCollection items)
@@ -116,14 +123,6 @@ internal sealed partial class MainForm
         }
     }
 
-    // El foco sale de la página antes de abrir: si no, las teclas (Esc, flechas) se quedan en la web.
-    private static void ShowUnder(ContextMenuStrip menu, Control button)
-    {
-        button.Focus();
-        menu.Show(button, new Point(button.Width, button.Height), ToolStripDropDownDirection.BelowLeft);
-    }
-
-    // Un clic en la página ocurre en otro proceso y WinForms no se entera: se cierran aquí.
     private void CloseMenus()
     {
         _menu.Close();
@@ -150,6 +149,7 @@ internal sealed partial class MainForm
 
         if (_menuRenderer is not null) ThemeMenu(_tabMenu, _menuRenderer);
         _menuButton.Focus(); // Igual que en ShowUnder: el teclado tiene que llegar al menú.
+        _menuOwner = null;
         _tabMenu.Show(_strip, location);
     }
 
@@ -196,7 +196,13 @@ internal sealed partial class MainForm
     {
         var url = Core?.Source ?? "";
         foreach (ToolStripItem item in _translateMenu.Items) item.Enabled = IsWeb(url);
-        if (_showOriginal is not null) _showOriginal.Enabled = Translator.IsTranslated(url);
+        if (_showOriginal is not null)
+        {
+            _showOriginal.Enabled = _active?.Translation is not null || Translator.IsTranslated(url);
+        }
+
+        if (_translateNote is not null) _translateNote.Enabled = false;
+        RefreshChecks(_translateMenu.Items);
         ShowUnder(_translateMenu, _translate);
     }
 
@@ -214,8 +220,9 @@ internal sealed partial class MainForm
         var site = AdBlocker.Site(_active?.PageHost ?? "");
         if (_settings.BlockAds && site.Length > 0 && _active?.IsHome != true)
         {
-            AddItem(items, "Permitir anuncios en " + site, "", () => ToggleAllowedSite(site),
-                () => _settings.AllowedSites.Contains(site));
+            // Marcado significa "bloqueando": es lo normal; desmarcarlo crea una excepción.
+            AddItem(items, "Bloquear en este sitio (" + site + ")", "", () => ToggleAllowedSite(site),
+                () => !_settings.AllowedSites.Contains(site));
         }
 
         if (_menuRenderer is not null) ThemeMenu(_shieldMenu, _menuRenderer);
@@ -238,14 +245,14 @@ internal sealed partial class MainForm
             if (tab.View.CoreWebView2 is { } core) ApplyProtection(core);
         }
 
-        Core?.Reload();
+        Run(ReprotectAsync);
     }
 
     private void ToggleAllowedSite(string site)
     {
         if (!_settings.AllowedSites.Remove(site)) _settings.AllowedSites.Add(site);
         SaveSettings();
-        Core?.Reload();
+        Run(ReprotectAsync);
     }
 
     // En equipos de 4 GB o menos (con margen: Windows ve algo menos) se activa solo.
@@ -430,7 +437,8 @@ internal sealed partial class MainForm
         _star.Enabled = url.Length > 0;
         _star.Text = favorite ? StarFilledGlyph : StarGlyph;
         _star.ForeColor = favorite ? _theme.Logo : _theme.Text;
-        _translate.ForeColor = Translator.IsTranslated(url) ? _theme.Logo : _theme.Text;
+        _translate.ForeColor =
+            _active?.Translation is not null || Translator.IsTranslated(url) ? _theme.Logo : _theme.Text;
         _shield.Invalidate();
         UpdateSecurity(url);
         _key.Visible = PasswordVault.SiteOf(url) is { } site && Vault.For(site).Count > 0;
@@ -468,16 +476,6 @@ internal sealed partial class MainForm
         if (_active is not { } tab) return;
 
         tab.View.ZoomFactor = step == 0 ? 1 : Math.Clamp(tab.View.ZoomFactor + step, 0.3, 3);
-    }
-
-    private void Translate(string language)
-    {
-        if (Core is { } core && IsWeb(core.Source)) Navigate(Translator.Url(core.Source, language));
-    }
-
-    private void ShowOriginal()
-    {
-        if (Core is { } core && Translator.IsTranslated(core.Source)) Navigate(Translator.Original(core.Source));
     }
 
     private void ToggleFavorite()

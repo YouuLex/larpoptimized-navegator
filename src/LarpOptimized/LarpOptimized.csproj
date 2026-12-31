@@ -16,4 +16,8 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Scripts\*.js" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

@@ -2,8 +2,8 @@ using System.Drawing.Drawing2D;
 
 namespace LarpOptimized;
 
-// Barra de pestañas dibujada a mano: las pestañas se encogen hasta un mínimo legible
-// y, si no caben, la barra se desplaza con la rueda.
+// Barra de pestañas dibujada a mano. Las pestañas se encogen para verse todas: primero pierden
+// el título y quedan solo con el icono. Solo si ni así caben, la barra se desplaza con la rueda.
 internal sealed class TabStrip : Control
 {
     private const string CloseGlyph = "\uE8BB";
@@ -49,32 +49,87 @@ internal sealed class TabStrip : Control
 
     private int Scaled(int value) => LogicalToDeviceUnits(value);
 
-    private int TabWidth => _tabs.Count == 0
-        ? 0
-        : Math.Clamp((Width - Scaled(46)) / _tabs.Count, Scaled(130), Scaled(240));
+    // Con menos ancho que esto por pestaña se pasa a la vista compacta.
+    private bool Compact => _tabs.Count > 0 && (Width - Scaled(46)) / _tabs.Count < Scaled(110);
 
-    private bool Overflows => _tabs.Count * TabWidth > Width - Scaled(46);
+    // Ancho de la pestaña activa y de las demás. La activa conserva sitio para su botón de cerrar.
+    private (int Active, int Other) Widths
+    {
+        get
+        {
+            var count = Math.Max(1, _tabs.Count);
+            if (!Compact)
+            {
+                var width = Math.Min((Width - Scaled(46)) / count, Scaled(240));
+                return (width, width);
+            }
+
+            var space = Width - Scaled(78);
+            if (space / count >= Scaled(60)) return (space / count, space / count);
+
+            var other = Math.Max(Scaled(12), (space - Scaled(60)) / Math.Max(1, count - 1));
+            return (Scaled(60), other);
+        }
+    }
+
+    private int ActiveIndex
+    {
+        get
+        {
+            for (var i = 0; i < _tabs.Count; i++)
+            {
+                if (_tabs[i].IsActive) return i;
+            }
+
+            return -1;
+        }
+    }
+
+    private int TotalWidth => _tabs.Count == 0 ? 0 : Widths.Other * (_tabs.Count - 1) + Widths.Active;
+
+    private bool Overflows => Compact && TotalWidth > Width - Scaled(78);
 
     // Zona donde se ven las pestañas; si no caben, quedan fijos los botones de la derecha.
     private Rectangle Viewport =>
-        new(Scaled(6), 0, Overflows ? Math.Max(0, Width - Scaled(78)) : _tabs.Count * TabWidth, Height);
+        new(Scaled(6), 0, Overflows ? Math.Max(0, Width - Scaled(78)) : TotalWidth, Height);
 
-    private int MaxScroll => Math.Max(0, _tabs.Count * TabWidth - Viewport.Width);
+    private int MaxScroll => Math.Max(0, TotalWidth - Viewport.Width);
 
     private int Offset => Math.Clamp(_scroll, 0, MaxScroll);
 
-    private Rectangle TabBounds(int index) =>
-        new(Scaled(6) + index * TabWidth - Offset, Scaled(6), TabWidth, Height - Scaled(6));
+    private int TabLeft(int index)
+    {
+        var (active, other) = Widths;
+        var selected = ActiveIndex;
+        return index * other + (selected >= 0 && index > selected ? active - other : 0);
+    }
+
+    private Rectangle TabBounds(int index) => new(
+        Scaled(6) + TabLeft(index) - Offset,
+        Scaled(6),
+        index == ActiveIndex ? Widths.Active : Widths.Other,
+        Height - Scaled(6));
+
+    // Sin sitio para nada más: solo el icono.
+    private bool IconOnly(Rectangle tab) => tab.Width < Scaled(44);
+
+    private bool Wide(Rectangle tab) => tab.Width >= Scaled(110);
+
+    private bool ShowsClose(BrowserTab tab, Rectangle bounds) => Wide(bounds) || (tab.IsActive && !IconOnly(bounds));
+
+    // En las pestañas estrechas solo la activa permite silenciar: en las demás se pulsaría sin querer.
+    private bool CanMute(BrowserTab tab, Rectangle bounds) => ShowsSpeaker(tab) && ShowsClose(tab, bounds);
 
     private Rectangle CloseBounds(Rectangle tab) =>
         new(tab.Right - Scaled(26), tab.Top + (tab.Height - Scaled(20)) / 2, Scaled(20), Scaled(20));
 
+    // En una pestaña estrecha el altavoz ocupa el sitio del icono.
     private Rectangle MuteBounds(Rectangle tab) =>
-        new(tab.Left + Scaled(30), tab.Top + (tab.Height - Scaled(20)) / 2, Scaled(20), Scaled(20));
+        new(tab.Left + Scaled(Wide(tab) ? 30 : 6), tab.Top + (tab.Height - Scaled(20)) / 2, Scaled(20), Scaled(20));
 
     private Rectangle PlusBounds => new(Viewport.Right + Scaled(4), Scaled(9), Scaled(28), Scaled(28));
 
-    private Rectangle ListBounds => Overflows
+    private Rectangle ListBounds => Compact
         ? new Rectangle(Viewport.Right + Scaled(36), Scaled(9), Scaled(28), Scaled(28))
         : Rectangle.Empty;
 
@@ -87,8 +142,9 @@ internal sealed class TabStrip : Control
         {
             if (_tabs[i] != tab) continue;
 
-            var left = i * TabWidth;
-            _scroll = Math.Max(Math.Min(Offset, left), left + TabWidth - Viewport.Width);
+            var left = TabLeft(i);
+            var width = TabBounds(i).Width;
+            _scroll = Math.Max(Math.Min(Offset, left), left + width - Viewport.Width);
         }
 
         Invalidate();
@@ -121,7 +177,7 @@ internal sealed class TabStrip : Control
                 using var fill = new SolidBrush(tab.IsActive ? _theme.Toolbar : _theme.Hover);
                 g.FillPath(fill, path);
             }
-            else if (i > 0 && !_tabs[i - 1].IsActive && i - 1 != _hovered)
+            else if (i > 0 && !_tabs[i - 1].IsActive && i - 1 != _hovered && bounds.Width >= Scaled(30))
             {
                 using var line = new Pen(Color.FromArgb(70, _theme.Muted));
                 g.DrawLine(line, bounds.Left, bounds.Top + Scaled(9), bounds.Left, bounds.Bottom - Scaled(9));
@@ -132,38 +188,52 @@ internal sealed class TabStrip : Control
 
         g.ResetClip();
         DrawButton(g, PlusBounds, PlusGlyph, _icons);
-        if (Overflows) DrawButton(g, ListBounds, ListGlyph, _icons);
+        if (Compact) DrawButton(g, ListBounds, ListGlyph, _icons);
     }
 
     private void DrawContent(Graphics g, BrowserTab tab, Rectangle bounds)
     {
-        var left = bounds.Left + Scaled(10);
-        var right = bounds.Right - Scaled(28);
+        var top = bounds.Top + (bounds.Height - Scaled(16)) / 2;
 
-        var icon = new Rectangle(left, bounds.Top + (bounds.Height - Scaled(16)) / 2, Scaled(16), Scaled(16));
-        if (tab.IsLoading)
+        if (IconOnly(bounds))
         {
-            using var dot = new SolidBrush(_theme.Logo);
-            g.FillEllipse(dot, Rectangle.Inflate(icon, -Scaled(4), -Scaled(4)));
-        }
-        else if (tab.Icon is not null)
-        {
-            g.DrawImage(tab.Icon, icon);
-        }
-        else
-        {
-            DrawText(g, GlobeGlyph, _icons, Rectangle.Inflate(icon, Scaled(3), Scaled(3)), _theme.Muted, true);
+            var size = Math.Clamp(bounds.Width - Scaled(4), Scaled(8), Scaled(16));
+            var centered = new Rectangle(
+                bounds.Left + (bounds.Width - size) / 2, bounds.Top + (bounds.Height - size) / 2, size, size);
+
+            // El altavoz sustituye al icono para encontrar de dónde sale el sonido.
+            if (ShowsSpeaker(tab))
+            {
+                DrawText(g, tab.IsMuted ? MutedGlyph : SpeakerGlyph, _smallIcons,
+                    Rectangle.Inflate(centered, Scaled(3), Scaled(3)), _theme.Text, true);
+            }
+            else
+            {
+                DrawIcon(g, tab, centered);
+            }
+
+            return;
         }
 
-        left += Scaled(22);
+        var left = bounds.Left + Scaled(Wide(bounds) ? 10 : 8);
+        var close = ShowsClose(tab, bounds);
+        var right = bounds.Right - Scaled(close ? 28 : 4);
+        var speaker = CanMute(tab, bounds);
 
-        if (ShowsSpeaker(tab))
+        // En las pestañas anchas el altavoz va junto al icono; en las estrechas, en su lugar.
+        if (!speaker || Wide(bounds))
+        {
+            DrawIcon(g, tab, new Rectangle(left, top, Scaled(16), Scaled(16)));
+            left += Scaled(22);
+        }
+
+        if (speaker)
         {
             DrawButton(g, MuteBounds(bounds), tab.IsMuted ? MutedGlyph : SpeakerGlyph, _icons);
             left += Scaled(22);
         }
 
-        if (right > left)
+        if (right - left >= Scaled(18))
         {
             DrawText(
                 g,
@@ -174,7 +244,25 @@ internal sealed class TabStrip : Control
                 false);
         }
 
-        DrawButton(g, CloseBounds(bounds), CloseGlyph, _smallIcons);
+        if (close) DrawButton(g, CloseBounds(bounds), CloseGlyph, _smallIcons);
+    }
+
+    private void DrawIcon(Graphics g, BrowserTab tab, Rectangle icon)
+    {
+        if (tab.IsLoading)
+        {
+            using var dot = new SolidBrush(_theme.Logo);
+            g.FillEllipse(dot, Rectangle.Inflate(icon, -icon.Width / 4, -icon.Height / 4));
+        }
+        else if (tab.Icon is not null)
+        {
+            g.DrawImage(tab.Icon, icon);
+        }
+        else
+        {
+            var font = icon.Width < Scaled(16) ? _smallIcons : _icons;
+            DrawText(g, GlobeGlyph, font, Rectangle.Inflate(icon, Scaled(3), Scaled(3)), _theme.Muted, true);
+        }
     }
 
     private static void DrawText(Graphics g, string text, Font font, Rectangle bounds, Color color, bool centered) =>
@@ -229,7 +317,7 @@ internal sealed class TabStrip : Control
         if (!Overflows) return;
 
         // Una muesca de la rueda avanza una pestaña.
-        _scroll = Math.Clamp(Offset - e.Delta * TabWidth / 120, 0, MaxScroll);
+        _scroll = Math.Clamp(Offset - e.Delta * Widths.Other / 120, 0, MaxScroll);
         UpdateHover();
     }
 
@@ -280,11 +368,11 @@ internal sealed class TabStrip : Control
             MenuRequested?.Invoke(tab, e.Location);
         }
         else if (e.Button == MouseButtons.Middle
-            || (e.Button == MouseButtons.Left && CloseBounds(bounds).Contains(e.Location)))
+            || (e.Button == MouseButtons.Left && ShowsClose(tab, bounds) && CloseBounds(bounds).Contains(e.Location)))
         {
             TabClosed?.Invoke(tab);
         }
-        else if (e.Button == MouseButtons.Left && ShowsSpeaker(tab) && MuteBounds(bounds).Contains(e.Location))
+        else if (e.Button == MouseButtons.Left && CanMute(tab, bounds) && MuteBounds(bounds).Contains(e.Location))
         {
             MuteClicked?.Invoke(tab);
         }

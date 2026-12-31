@@ -183,6 +183,7 @@ internal sealed partial class MainForm
     {
         RefreshChecks(_homeMenu.Items);
         _menuButton.Focus(); // Como en el menú principal: las teclas no deben quedarse en la página.
+        _menuOwner = null;
         _homeMenu.Show(Cursor.Position, ToolStripDropDownDirection.AboveLeft);
     }
 

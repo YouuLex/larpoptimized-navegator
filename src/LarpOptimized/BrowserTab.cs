@@ -29,6 +29,10 @@ internal sealed class BrowserTab : IDisposable
     public string? DeferredUrl { get; set; }
     public int Blocked { get; set; }
 
+    // Código contra anuncios de vídeo puesto en esta pestaña, y traducción en curso.
+    public string? VideoScript { get; set; }
+    public PageTranslation? Translation { get; set; }
+
     // Contraseña recién escrita que todavía no se ha decidido guardar.
     public Login? Offer { get; set; }
     public DateTime InactiveSince { get; private set; }

@@ -167,8 +167,16 @@ internal sealed partial class MainForm : Form
             TabStop = false,
         };
         button.FlatAppearance.BorderSize = 0;
-        button.Click += (_, _) => click();
+        // Si este mismo clic acaba de cerrar su menú, no se vuelve a abrir.
+        button.Click += (_, _) =>
+        {
+            var dismissed = _dismissedBy == button;
+            _dismissedBy = null;
+            if (!dismissed) click();
+        };
+        button.MouseUp += (_, _) => _dismissedBy = null;
         _toolTip.SetToolTip(button, help);
+        button.AccessibleName = help; // El texto es un icono: esto es lo que leen los lectores de pantalla.
         return button;
     }
 
@@ -269,6 +277,8 @@ internal sealed partial class MainForm : Form
         if (disposing)
         {
             _timer.Dispose();
+            _translateTimer.Dispose();
+            _outsideTimer.Dispose();
             _menu.Dispose();
             _shieldMenu.Dispose();
             _translateMenu.Dispose();

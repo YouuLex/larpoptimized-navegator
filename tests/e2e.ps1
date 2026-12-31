@@ -114,12 +114,23 @@ Click ($width - 88)
 $count = TabCount
 Check 'la X cierra dos veces seguidas sin mover el ratón' ($count -eq 14) $count
 
-[Win]::SetCursorPos(300, 46) | Out-Null
-foreach ($i in 1..16) { [Win]::mouse_event(0x800, 0, 0, 120, [IntPtr]::Zero); Start-Sleep -Milliseconds 150 }
-Start-Sleep -Seconds 1
+# Muchas pestañas: deben verse todas (solo con el icono) y poder elegirse la primera.
+foreach ($i in 1..38) { TypeKeys '^t' 1 }
+Start-Sleep -Seconds 3
+$count = TabCount
+Check 'hay 52 pestañas' ($count -eq 52) $count
 Shot 7
-Click 200
-CheckTitle 'la rueda lleva al principio y se puede elegir una pestaña' 'Wikipedia'
+TypeKeys '^1' 1
+TypeKeys '^9' 1
+$app.Refresh()
+# Con 52 pestañas en esta pantalla cada una mide unos 17 px: se pulsa la segunda, que es Wikipedia.
+Click 31
+CheckTitle 'con 52 pestañas se puede pulsar una del principio' 'Wikipedia'
+Shot 25
+TypeKeys '^9' 1
+foreach ($i in 1..38) { TypeKeys '^w' 1 }
+$count = TabCount
+Check 'quedan 14 pestañas' ($count -eq 14) $count
 
 Click ($width - 22)
 Shot 8
@@ -129,7 +140,7 @@ Start-Sleep -Seconds 1
 Start-Sleep -Seconds 2
 CheckTitle 'el buscador de pestañas cambia a la elegida' 'GitHub'
 
-Click 300 8 16
+Click 170 8 16
 Shot 9
 TypeKeys '{DOWN}{DOWN}{ENTER}' 4
 $count = TabCount
@@ -468,6 +479,98 @@ Keys '{ENTER}' 6
 $after = @(Get-ChildItem "$data\iconos" -ErrorAction SilentlyContinue).Count
 Check 'al borrar datos se borran los logos del historial' ($before -ge 2 -and $after -eq 1) "$before antes, $after después"
 CloseBrowser
+
+# Menús, traductor y YouTube.
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$server = Start-Process node -ArgumentList 'tests/login-server.mjs' -PassThru -WindowStyle Hidden
+function Page($part, $expression) { (node tests/pagina.mjs $part $expression) -join ' ' }
+# Clic de verdad en una zona vacía de la página, a la izquierda.
+function ClickPage {
+    [Win]::SetCursorPos(150, [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Bottom - 120) | Out-Null
+    Start-Sleep -Milliseconds 300
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Seconds 2
+}
+function MenuOpen { [bool](FindUI 'Acerca de LarpOptimized') }
+
+OpenBrowser
+Go 'http://127.0.0.1:8123/ingles'
+$dots = 'Menú (Alt+F)'
+ClickUI $dots
+Check 'los tres puntos abren el menú' (MenuOpen) 'cerrado'
+ClickUI $dots
+Check 'pulsarlos otra vez lo cierra' (!(MenuOpen)) 'sigue abierto'
+ClickUI $dots
+Check 'la siguiente pulsación vuelve a abrirlo' (MenuOpen) 'no abre'
+ClickPage
+Check 'un clic en la página cierra el menú' (!(MenuOpen)) 'sigue abierto'
+ClickUI $dots
+ClickUI 'Ajustes'
+ClickPage
+Check 'también con un submenú abierto' (!(MenuOpen)) 'sigue abierto'
+ClickUI 'Bloqueador de anuncios'
+ClickUI 'Bloqueador de anuncios'
+Check 'el escudo se cierra al pulsarlo otra vez' (!(FindUI 'Bloquear anuncios y rastreadores')) 'sigue abierto'
+
+ClickUI 'Traducir página'
+Shot 28
+ClickUI 'Traducir al español'
+Start-Sleep -Seconds 10
+$all = Page '8123/ingles' 'document.body.innerText'
+Write-Host "E2E AVISO: traducido: $all"
+Write-Host "E2E AVISO: estructura: $(Page '8123/ingles' 'document.getElementById(`gato`).innerHTML')"
+Check 'la página se traduce sin salir de su dirección' ($all -match 'gato' -and $all -match 'amigos') $all
+$signs = Page '8123/ingles' 'document.getElementById(`simbolos`).textContent'
+Check 'los signos y comillas salen bien' ($signs -match '1 < 2 &' -and $signs -notmatch '&(lt|gt|amp|quot|#\d+);') $signs
+$note = Page '8123/ingles' 'document.getElementById(`nota`).value'
+Check 'lo escrito en los campos no se toca' ($note -eq 'Do not translate this') $note
+Page '8123/ingles' 'document.body.insertAdjacentHTML(`beforeend`, `<p id=nuevo>The house is very big.</p>`)' | Out-Null
+Start-Sleep -Seconds 6
+$new = Page '8123/ingles' 'document.getElementById(`nuevo`).textContent'
+Check 'lo que aparece después también se traduce' ($new -match 'casa') $new
+ClickUI 'Traducir página'
+ClickUI 'Ver original'
+Start-Sleep -Seconds 3
+$old = Page '8123/ingles' 'document.getElementById(`gato`).textContent'
+Check 'Ver original lo deja como estaba' ($old -eq 'The black cat is sleeping on the old wooden chair.') $old
+ClickUI 'Traducir página'
+ClickUI 'Traducir al español'
+Start-Sleep -Seconds 8
+Page '8123/ingles' 'document.querySelector(`a`).click()' | Out-Null
+Start-Sleep -Seconds 8
+$next = Page '8123/ingles2' 'document.getElementById(`perro`).textContent'
+Check 'al seguir un enlace del sitio sigue traducido' ($next -match 'perro') $next
+
+Go 'https://en.wikipedia.org/wiki/Web_browser'
+ClickUI 'Traducir página'
+ClickUI 'Traducir al español'
+Start-Sleep -Seconds 12
+$article = Page 'en.wikipedia.org' 'document.getElementById(`mw-content-text`).innerText.slice(0, 600)'
+Write-Host "E2E AVISO: artículo: $article"
+Check 'un artículo real se traduce' ($article -match 'navegador') 'sin texto en español'
+Shot 26
+
+# YouTube: se comprueba que el código se aplica y se quita; que no salgan anuncios no se puede asegurar aquí.
+Go 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
+Start-Sleep -Seconds 10
+$state = Page 'youtube.com' 'String(window.__larpYouTube)'
+Check 'en YouTube se aplica el bloqueo de anuncios de vídeo' ($state -eq 'true') $state
+Write-Host "E2E AVISO: youtube $(Page 'youtube.com' 'JSON.stringify([window.ytInitialPlayerResponse?.playabilityStatus?.status, !!window.ytInitialPlayerResponse?.adPlacements, document.querySelector(`video`)?.currentTime, !!document.querySelector(`.ad-showing`)])')"
+Shot 27
+ClickUI 'Bloqueador de anuncios'
+ClickUI 'Bloquear en este sitio (youtube.com)'
+Start-Sleep -Seconds 10
+$state = Page 'youtube.com' 'String(window.__larpYouTube)'
+Check 'al desmarcar el sitio deja de aplicarse' ($state -eq 'undefined') $state
+ClickUI 'Bloqueador de anuncios'
+ClickUI 'Bloquear en este sitio (youtube.com)'
+Start-Sleep -Seconds 10
+$state = Page 'youtube.com' 'String(window.__larpYouTube)'
+Check 'al marcarlo vuelve a aplicarse' ($state -eq 'true') $state
+CloseBrowser
+Stop-Process -Id $server.Id
 
 $data = "$env:LOCALAPPDATA\LarpOptimized"
 if (Test-Path "$data\errores.log") { Write-Host 'E2E AVISO: hay errores registrados'; Get-Content "$data\errores.log" -TotalCount 30 }

@@ -132,6 +132,8 @@ internal sealed partial class MainForm
             if (tab.IsClosed) return false;
 
             Subscribe(tab, tab.View.CoreWebView2);
+            await ProtectVideoAsync(tab); // Antes de la primera navegación.
+            if (tab.IsClosed) return false;
         }
         catch (Exception ex)
         {
@@ -183,6 +185,7 @@ internal sealed partial class MainForm
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.WebMessageReceived += (_, e) => OnLoginMessage(tab, e);
         core.DOMContentLoaded += async (_, _) => await PreparePasswordsAsync(core);
+        core.DOMContentLoaded += (_, _) => ContinueTranslation(tab, core);
         ApplyProtection(core);
         ApplyPageTheme(tab);
 
@@ -395,6 +398,7 @@ internal sealed partial class MainForm
         tab.Activate();
         _strip.Reveal(tab);
         UpdateToolbar();
+        Run(() => ProtectVideoAsync(tab)); // Por si cambió el bloqueador mientras estaba en reposo.
         if (tab.IsHome) Run(() => SyncHomeAsync(tab));
         if (tab.DeferredUrl is not null) Run(() => LoadDeferredAsync(tab));
     }

@@ -31,7 +31,10 @@ internal static class AdBlocker
         (() => {
           const style = document.createElement('style');
           style.textContent = 'ins.adsbygoogle,[id^="google_ads_iframe"],[id^="div-gpt-ad"],ytd-ad-slot-renderer,'
-            + 'ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,#masthead-ad{display:none!important}';
+            + 'ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,#masthead-ad,#player-ads,'
+            + 'ytd-in-feed-ad-layout-renderer,ytd-banner-promo-renderer,.ytp-ad-overlay-container,'
+            + 'ytd-rich-item-renderer:has(ytd-ad-slot-renderer),'
+            + 'ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"]{display:none!important}';
           document.documentElement.appendChild(style);
         })()
         """;
