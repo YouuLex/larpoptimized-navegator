@@ -523,7 +523,9 @@ Write-Host "E2E AVISO: traducido: $all"
 Write-Host "E2E AVISO: estructura: $(Page '8123/ingles' 'document.getElementById(`gato`).innerHTML')"
 Check 'la página se traduce sin salir de su dirección' ($all -match 'gato' -and $all -match 'amigos') $all
 $signs = Page '8123/ingles' 'document.getElementById(`simbolos`).textContent'
-Check 'los signos y comillas salen bien' ($signs -match '1 < 2 &' -and $signs -notmatch '&(lt|gt|amp|quot|#\d+);') $signs
+# El "&" se puede traducir como "y": lo que no debe salir son códigos como &amp;.
+Check 'los signos y comillas salen bien' ($signs -match '1 < 2' -and $signs -notmatch '&(lt|gt|amp|quot|#\d+);') $signs
+Check 'no se repiten los signos de puntuación' ($all -notmatch '\.\s*\.|,\s*,') $all
 $note = Page '8123/ingles' 'document.getElementById(`nota`).value'
 Check 'lo escrito en los campos no se toca' ($note -eq 'Do not translate this') $note
 Page '8123/ingles' 'document.body.insertAdjacentHTML(`beforeend`, `<p id=nuevo>The house is very big.</p>`)' | Out-Null
@@ -547,8 +549,9 @@ Go 'https://en.wikipedia.org/wiki/Web_browser'
 ClickUI 'Traducir página'
 ClickUI 'Traducir al español'
 Start-Sleep -Seconds 12
-$article = Page 'en.wikipedia.org' 'document.getElementById(`mw-content-text`).innerText.slice(0, 600)'
+$article = Page 'en.wikipedia.org' 'document.getElementById(`mw-content-text`).innerText.slice(0, 1500)'
 Write-Host "E2E AVISO: artículo: $article"
+Write-Host "E2E AVISO: signos repetidos en el artículo: $([regex]::Matches($article, ',\s*,|(?<!\.)\.\s?\.(?!\.)|,\)').Count)"
 Check 'un artículo real se traduce' ($article -match 'navegador') 'sin texto en español'
 Shot 26
 

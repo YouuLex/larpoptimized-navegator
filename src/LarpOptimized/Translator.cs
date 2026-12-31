@@ -41,13 +41,20 @@ internal static class Translator
         // Si la traducción cambió el orden de los trozos, se traducen por separado.
         if (apart.Count > 0)
         {
-            var singles = await SendAsync(apart.SelectMany(i => groups[i]).Select(Escape).ToArray(), language, cancel);
+            // Los espacios y signos sueltos no necesitan traducción.
+            var needed = apart.SelectMany(i => groups[i]).Where(NeedsTranslation).Select(Escape).ToArray();
+            var singles = needed.Length > 0 ? await SendAsync(needed, language, cancel) : [];
             var next = 0;
-            foreach (var i in apart) result[i] = groups[i].Select(_ => Plain(singles[next++])).ToArray();
+            foreach (var i in apart)
+            {
+                result[i] = groups[i].Select(part => NeedsTranslation(part) ? Plain(singles[next++]) : part).ToArray();
+            }
         }
 
         return result;
     }
+
+    private static bool NeedsTranslation(string part) => part.Any(char.IsLetterOrDigit);
 
     // Las marcas <a i=N> indican dónde empieza cada trozo y el servicio las conserva.
     private static string Mark(string[] parts) => parts.Length == 1

@@ -13,11 +13,17 @@
   let pending = new Set();
   let batch = [];
 
+  // Signos y espacios sueltos: se envían para que la frase vaya completa, pero no se cambian.
+  const isFiller = text => /^[\s,.;:!?()\[\]"'’“”–—-]*$/.test(text);
+
   const wanted = node => {
     const text = node.nodeValue;
-    if (!/\p{L}/u.test(text) || done.get(node) === text) return false;
+    if (!text || done.get(node) === text) return false;
     const parent = node.parentElement;
-    return !!parent && !parent.closest(SKIP);
+    if (!parent || parent.closest(SKIP)) return false;
+    // Las notas al pie («[1]») no forman parte de la frase.
+    const note = parent.closest('sup');
+    return !note || !note.textContent.trim().startsWith('[');
   };
 
   const scan = root => {
@@ -41,10 +47,10 @@
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
   if (document.body) scan(document.body);
 
-  // Primero lo que está en pantalla.
+  // Primero lo que está en pantalla. Se mide el bloque entero para no partir una frase.
   const near = [], far = [];
   for (const node of pending) {
-    const box = node.parentElement.getBoundingClientRect();
+    const box = (node.parentElement.closest(BLOCK) ?? node.parentElement).getBoundingClientRect();
     (box.width > 0 && box.bottom > 0 && box.top < innerHeight ? near : far).push(node);
   }
   pending = new Set(near.concat(far));
@@ -53,32 +59,54 @@
     // Siguiente lote: grupos de textos, uno por frase o párrafo; unos 2000 caracteres en total.
     next() {
       batch = [];
-      let size = 0, group = null, block = null;
+      let size = 0, group = [], block = null;
+      // Un grupo sin ninguna letra no hace falta enviarlo.
+      const close = () => {
+        if (group.some(([, text]) => /\p{L}/u.test(text))) batch.push(group);
+        group = [];
+      };
       for (const node of pending) {
         const owner = node.parentElement?.closest(BLOCK);
-        const same = group !== null && owner === block && group.length < 20;
-        if (!same && (batch.length >= 30 || size > 2000)) break;
+        if (owner !== block || group.length >= 100) {
+          close();
+          if (batch.length > 0 && (batch.length >= 30 || size > 2000)) break;
+          block = owner;
+        }
         pending.delete(node);
         if (!node.isConnected || !wanted(node)) continue;
-        if (!same) {
-          group = [];
-          block = owner;
-          batch.push(group);
-        }
-        group.push([node, node.nodeValue]);
-        size += node.nodeValue.length;
+        const sent = node.nodeValue.replace(/\s+/g, ' ');
+        group.push([node, node.nodeValue, sent]);
+        size += sent.trim().length;
       }
-      return batch.map(parts => parts.map(([, text]) => text.replace(/\s+/g, ' ')));
+      close();
+      return batch.map(parts => parts.map(([, , sent]) => sent));
     },
     apply(translations) {
-      batch.forEach((parts, i) => parts.forEach(([node, original], j) => {
-        const piece = translations[i]?.[j];
-        if (node.nodeValue !== original || typeof piece !== 'string') return;
-        const text = original.match(/^\s*/)[0] + piece.trim() + original.match(/\s*$/)[0];
-        done.set(node, text);
-        node.nodeValue = text;
-        changed.push([node, original, text]);
-      }));
+      batch.forEach((parts, i) => {
+        const texts = parts.map(([, original], j) =>
+          isFiller(original) ? null : translations[i]?.[j]?.trim());
+
+        // Si el traductor repitió un signo que la página ya tiene aparte, se quita el repetido.
+        parts.forEach(([, original], j) => {
+          const sign = texts[j] === null && original.match(/[,.;:]/)?.[0];
+          if (!sign) return;
+          let k = j - 1;
+          while (k >= 0 && !texts[k]) k--;
+          if (k >= 0 && texts[k].endsWith(sign) && !parts[k][1].trimEnd().endsWith(sign)) {
+            texts[k] = texts[k].slice(0, -1).trimEnd();
+          }
+        });
+
+        parts.forEach(([node, original], j) => {
+          if (node.nodeValue !== original) return;
+          if (texts[j] === null) done.set(node, original);
+          if (typeof texts[j] !== 'string') return;
+          const text = original.match(/^\s*/)[0] + texts[j] + original.match(/\s*$/)[0];
+          done.set(node, text);
+          node.nodeValue = text;
+          changed.push([node, original, text]);
+        });
+      });
       batch = [];
     },
     restore() {
