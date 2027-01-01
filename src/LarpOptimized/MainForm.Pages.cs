@@ -95,7 +95,9 @@ internal sealed partial class MainForm
             while (tab.Translation == state && !tab.IsClosed)
             {
                 var json = await core.ExecuteScriptAsync("window.__larpTranslate?.next() ?? []");
-                var texts = JsonSerializer.Deserialize<string[][]>(json);
+                // Lo devuelve la página: puede traer huecos.
+                var texts = JsonSerializer.Deserialize<string?[]?[]>(json)
+                    ?.Select(group => group?.Select(part => part ?? "").ToArray() ?? []).ToArray();
                 if (texts is not { Length: > 0 }) break;
 
                 var translated = await Translator.TranslateAsync(texts, state.Language, _closing.Token);

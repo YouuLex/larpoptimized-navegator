@@ -7,12 +7,19 @@ C#, WinForms y WebView2.
 
 ## Funciones (versión 0.9, candidata a v1)
 
-- Pestañas con icono, sonido y silencio; barra de direcciones con aviso de conexión no segura.
+- Pestañas con icono, sonido y silencio; barra de direcciones con aviso de conexión no segura y de
+  certificado no válido.
+- Las pestañas ocupan la barra de título. Junto a los botones de la ventana se ve la memoria que usa todo el
+  navegador; al pulsarla se ve el reparto y se puede liberar memoria. El Administrador de tareas de Windows
+  puede repartir esa memoria en varios grupos ("WebView2"): eso lo decide Windows.
 - Con muchas pestañas: se encogen hasta quedar solo con el icono para verse todas (la rueda desplaza solo si ni así caben). Hay buscador de pestañas (Ctrl+Shift+A), "Cerrar las demás" con clic derecho y Ctrl+1 a Ctrl+9.
 - Página de inicio con buscador, favoritos y recientes. Buscador a elegir: Google, Bing, Brave o DuckDuckGo.
-- La página de inicio se personaliza (botón "Personalizar"): logos de los sitios, reloj y fecha, clima y
-  fondo (de color o una imagen tuya). El clima es de [Open-Meteo.com](https://open-meteo.com/) (datos CC BY 4.0;
-  su servicio gratuito es solo para uso no comercial). Está apagado hasta que elijas una ciudad.
+- La página de inicio se organiza con "✎ Organizar": los bloques (logo, buscador, reloj, clima, calendario,
+  nota, favoritos, recientes y anuncios bloqueados) se arrastran, cambian de ancho, se quitan y se añaden.
+  Con "Personalizar" se elige el fondo (de color o una imagen tuya) y el tema. El clima es de
+  [Open-Meteo.com](https://open-meteo.com/) (datos CC BY 4.0; su servicio gratuito es solo para uso no
+  comercial). Está apagado hasta que elijas una ciudad.
+- Temas: varios fijos, uno a partir del color que elijas (claro u oscuro) y "Según mi fondo".
 - Bloqueador de anuncios y rastreadores (escudo), con excepciones por sitio.
 - Anuncios de video de YouTube: se quitan de los datos del reproductor y, si alguno se cuela, se adelanta.
   YouTube cambia a menudo, así que puede dejar de funcionar, y sus condiciones no permiten bloqueadores.
@@ -20,7 +27,7 @@ C#, WinForms y WebView2.
   por un servicio gratuito sin documentación oficial; si falla, se abre el traductor web de Google.
   No traduce imágenes, marcos de otros sitios ni lo que escribes.
 - Suspensión de pestañas inactivas y modo ahorro.
-- Favoritos, historial, descargas, zoom, imprimir, pantalla completa y temas.
+- Favoritos, historial, descargas, zoom, imprimir y pantalla completa.
 - Contraseñas: pregunta antes de guardar, rellena sola y se administran desde Menú → Contraseñas (llave en la
   barra de direcciones). Solo en páginas `https` y en formularios de la página principal, no dentro de marcos.
 - Sugerencias al escribir en la barra, sacadas del historial y los favoritos (flechas y Enter, o clic).

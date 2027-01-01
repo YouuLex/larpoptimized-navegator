@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Web.WebView2.Core;
 
 namespace LarpOptimized;
@@ -22,9 +23,20 @@ internal sealed partial class MainForm
     private static bool IsShowingHome(BrowserTab tab) =>
         tab is { IsHome: true, IsClosed: false, View.CoreWebView2: { } core } && IsHomeAddress(core.Source);
 
-    private string HomeHtml()
+    private IReadOnlyList<HomeBlock> Blocks =>
+        _settings.Home ?? HomeLayout.Default(
+            _settings.HomeClock, _settings.HomeWeather && _settings.WeatherPlace is not null,
+            _settings.HomeFavorites, _settings.HomeRecent);
+
+    private bool HasBlock(string id) => Blocks.Any(b => b.Id == id);
+
+    // Cambia con cada ajuste, cada día (calendario) y al entrar o salir del modo organizar.
+    private string HomeVersion(BrowserTab tab) =>
+        $"{_homeVersion}.{DateTime.Today:yyyyMMdd}.{(tab.EditingHome ? 1 : 0)}";
+
+    private string HomeHtml(BrowserTab tab)
     {
-        var weather = _settings.HomeWeather && _settings.WeatherPlace is { } place
+        var weather = _settings.WeatherPlace is { } place && HasBlock("clima")
             ? _weather ?? new WeatherNow("⏳", "…", $"Consultando el clima · {place.Name}")
             : null;
 
@@ -32,21 +44,25 @@ internal sealed partial class MainForm
             _theme,
             _settings.SearchEngine,
             _settings.BlockAds ? _settings.BlockedTotal : 0,
-            _settings.HomeFavorites ? _store?.Favorites ?? [] : [],
-            _settings.HomeRecent ? _store?.History ?? [] : [],
+            _store?.Favorites ?? [],
+            _store?.History ?? [],
             _icons.DataUri,
             Backgrounds.Css(_settings.Background, _folder),
-            _settings.HomeClock,
+            Blocks,
+            tab.EditingHome,
+            _settings.Note,
             CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('h'),
             weather,
-            _homeVersion));
+            DateTime.Today,
+            HomeVersion(tab)));
     }
 
     private bool UsesFahrenheit => _settings.Fahrenheit ?? !RegionInfo.CurrentRegion.IsMetric;
 
     private void ShowHome(BrowserTab tab)
     {
-        tab.View.CoreWebView2?.NavigateToString(HomeHtml());
+        tab.EditingHome = false;
+        tab.View.CoreWebView2?.NavigateToString(HomeHtml(tab));
         Run(RefreshWeatherAsync);
     }
 
@@ -77,10 +93,12 @@ internal sealed partial class MainForm
             var shown = await core.ExecuteScriptAsync("document.documentElement.dataset.v");
             if (tab.IsClosed) return;
 
-            if (shown != $"\"{_homeVersion}\"")
+            if (shown != $"\"{HomeVersion(tab)}\"")
             {
-                var html = JsonSerializer.Serialize(HomeHtml());
-                await core.ExecuteScriptAsync($"if({isHome}){{document.open();document.write({html});document.close()}}");
+                var html = JsonSerializer.Serialize(HomeHtml(tab));
+                // Al reescribirla no debe saltar arriba del todo.
+                await core.ExecuteScriptAsync(
+                    $"if({isHome}){{const y=scrollY;document.open();document.write({html});document.close();scrollTo(0,y)}}");
             }
 
             if (tab.IsClosed) return;
@@ -110,7 +128,7 @@ internal sealed partial class MainForm
     // Se consulta como mucho cada media hora, y solo con una página de inicio a la vista.
     private async Task RefreshWeatherAsync()
     {
-        if (!_settings.HomeWeather || _settings.WeatherPlace is not { } place) return;
+        if (_settings.WeatherPlace is not { } place || !HasBlock("clima")) return;
         if (_weatherBusy || DateTime.UtcNow < _weatherDue) return;
 
         _weatherBusy = true;
@@ -149,16 +167,15 @@ internal sealed partial class MainForm
     // Las mismas opciones salen en Ajustes y en el botón "Personalizar" de la página.
     private void AddHomeItems(ToolStripItemCollection items)
     {
-        AddItem(items, "Mostrar reloj y fecha", "",
-            () => ChangeHome(() => _settings.HomeClock = !_settings.HomeClock), () => _settings.HomeClock);
-        AddItem(items, "Mostrar el clima", "", ToggleWeather,
-            () => _settings.HomeWeather && _settings.WeatherPlace is not null);
+        AddItem(items, "Organizar los bloques", "", OrganizeHome, () => _active is { EditingHome: true });
+        var widgets = AddSubmenu(items, "Mostrar en la página").DropDownItems;
+        foreach (var kind in HomeLayout.Kinds)
+        {
+            AddItem(widgets, kind.Name, "", () => ToggleBlock(kind.Id), () => HasBlock(kind.Id));
+        }
+
         AddItem(items, "Cambiar la ciudad del clima…", "", ChooseCity);
         AddItem(items, "Temperatura en °F", "", ToggleUnit, () => UsesFahrenheit);
-        AddItem(items, "Mostrar favoritos", "",
-            () => ChangeHome(() => _settings.HomeFavorites = !_settings.HomeFavorites), () => _settings.HomeFavorites);
-        AddItem(items, "Mostrar sitios recientes", "",
-            () => ChangeHome(() => _settings.HomeRecent = !_settings.HomeRecent), () => _settings.HomeRecent);
         items.Add(new ToolStripSeparator());
 
         var backgrounds = AddSubmenu(items, "Fondo").DropDownItems;
@@ -176,8 +193,117 @@ internal sealed partial class MainForm
     {
         change();
         SaveSettings();
+        if (_settings.Theme == Theme.FromBackground) ApplyTheme(CurrentTheme()); // Sigue al fondo nuevo.
         RefreshHome();
     }
+
+    // Aplica un cambio a los bloques; solo se guarda si cambió algo.
+    private void ChangeBlocks(Func<List<HomeBlock>, bool> change)
+    {
+        var blocks = Blocks.ToList();
+        if (!change(blocks)) return;
+
+        ChangeHome(() => _settings.Home = blocks);
+    }
+
+    private void ToggleBlock(string id)
+    {
+        if (HasBlock(id)) ChangeBlocks(blocks => HomeLayout.Remove(blocks, id));
+        else if (id == "clima" && _settings.WeatherPlace is null) ChooseCity();
+        else ChangeBlocks(blocks => HomeLayout.Add(blocks, id));
+    }
+
+    private void OrganizeHome()
+    {
+        if (_active is not { } tab) return;
+
+        if (!IsShowingHome(tab))
+        {
+            tab.OrganizeNext = true; // Al terminar de cargar la página de inicio.
+            ShowHome(tab);
+            return;
+        }
+
+        tab.EditingHome = !tab.EditingHome;
+        Run(() => SyncHomeAsync(tab));
+    }
+
+    // Lo que pide la página de inicio al organizar los bloques o escribir la nota.
+    private void OnHomeMessage(BrowserTab tab, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        // Solo se atiende a la propia página de inicio: una web no puede cambiarla.
+        if (!IsHomeAddress(e.Source) || !IsShowingHome(tab)) return;
+
+        HomeMessage? message;
+        try
+        {
+            message = JsonSerializer.Deserialize<HomeMessage>(e.WebMessageAsJson);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        // Fuera del evento del motor: redibujar o abrir un diálogo dentro de él no es seguro.
+        if (message is { Kind: "inicio" }) BeginInvoke(() => { if (!tab.IsClosed) HandleHome(tab, message); });
+    }
+
+    private void HandleHome(BrowserTab tab, HomeMessage message)
+    {
+        switch (message.Op)
+        {
+            case "organizar":
+                tab.EditingHome = !tab.EditingHome;
+                Run(() => SyncHomeAsync(tab));
+                break;
+            case "poner" when message.Id == "clima" && _settings.WeatherPlace is null:
+                ChooseCity();
+                break;
+            case "poner":
+                ChangeBlocks(blocks => HomeLayout.Add(blocks, message.Id));
+                break;
+            case "quitar":
+                ChangeBlocks(blocks => HomeLayout.Remove(blocks, message.Id));
+                break;
+            case "mover":
+                ChangeBlocks(blocks => HomeLayout.Move(blocks, message.Id, message.Step));
+                break;
+            case "tamano":
+                ChangeBlocks(blocks => HomeLayout.Resize(blocks, message.Id));
+                break;
+            case "orden" when message.Ids is { Length: <= 32 } ids:
+                ChangeBlocks(blocks => HomeLayout.Reorder(blocks, ids));
+                break;
+            case "restablecer":
+                var factory = HomeLayout.Default(true, _settings.WeatherPlace is not null, true, true);
+                ChangeHome(() => _settings.Home = factory);
+                break;
+            case "nota" when message.Text is { } text:
+                SaveNote(tab, text);
+                break;
+        }
+    }
+
+    private void SaveNote(BrowserTab tab, string text)
+    {
+        _settings.Note = text.Length > HomeLayout.MaxNote ? text[..HomeLayout.MaxNote] : text;
+        SaveSettings();
+
+        var before = HomeVersion(tab);
+        _homeVersion++;
+
+        // La pestaña que escribe ya enseña el texto: se anota como al día para no repintarla mientras escribe.
+        var script = $"{{const d=document.documentElement.dataset;if(d.v==='{before}')d.v='{HomeVersion(tab)}'}}";
+        Run(async () => await tab.View.CoreWebView2.ExecuteScriptAsync(script));
+    }
+
+    private sealed record HomeMessage(
+        [property: JsonPropertyName("larp")] string? Kind,
+        [property: JsonPropertyName("op")] string? Op,
+        [property: JsonPropertyName("id")] string? Id,
+        [property: JsonPropertyName("paso")] int Step,
+        [property: JsonPropertyName("ids")] string?[]? Ids,
+        [property: JsonPropertyName("texto")] string? Text);
 
     private void ShowHomeMenu()
     {
@@ -185,12 +311,6 @@ internal sealed partial class MainForm
         _menuButton.Focus(); // Como en el menú principal: las teclas no deben quedarse en la página.
         _menuOwner = null;
         _homeMenu.Show(Cursor.Position, ToolStripDropDownDirection.AboveLeft);
-    }
-
-    private void ToggleWeather()
-    {
-        if (_settings.WeatherPlace is null) ChooseCity();
-        else ChangeHome(() => _settings.HomeWeather = !_settings.HomeWeather);
     }
 
     private void ToggleUnit()
@@ -213,10 +333,12 @@ internal sealed partial class MainForm
         if (dialog.ShowDialog(this) != DialogResult.OK || dialog.Selected is not { } place) return;
 
         ForgetWeather();
+        var blocks = Blocks.ToList();
+        HomeLayout.Add(blocks, "clima"); // Si ya estaba, no cambia nada.
         ChangeHome(() =>
         {
             _settings.WeatherPlace = place;
-            _settings.HomeWeather = true;
+            _settings.Home = blocks;
         });
     }
 

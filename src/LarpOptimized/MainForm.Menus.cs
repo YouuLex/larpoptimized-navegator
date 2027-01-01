@@ -10,7 +10,8 @@ internal sealed partial class MainForm
     private Control? _dismissedBy; // Botón cuyo menú acaba de cerrar el clic en curso.
     private bool _mouseWasDown;
 
-    private ContextMenuStrip[] Menus => [_menu, _shieldMenu, _translateMenu, _tabMenu, _keyMenu, _homeMenu];
+    private ContextMenuStrip[] Menus =>
+        [_menu, _shieldMenu, _translateMenu, _tabMenu, _keyMenu, _homeMenu, _memoryMenu];
 
     // El foco sale de la página antes de abrir: si no, las teclas (Esc, flechas) se quedan en la web.
     private void ShowUnder(ContextMenuStrip menu, Control button)

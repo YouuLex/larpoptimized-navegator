@@ -5,6 +5,7 @@ internal static class Scripts
 {
     public static readonly string YouTube = Load("youtube.js");
     public static readonly string Translate = Load("translate.js");
+    public static readonly string Home = Load("home.js");
 
     private static string Load(string name)
     {

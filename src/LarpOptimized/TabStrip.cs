@@ -2,8 +2,9 @@ using System.Drawing.Drawing2D;
 
 namespace LarpOptimized;
 
-// Barra de pestañas dibujada a mano. Las pestañas se encogen para verse todas: primero pierden
-// el título y quedan solo con el icono. Solo si ni así caben, la barra se desplaza con la rueda.
+// Barra de pestañas dibujada a mano, que hace también de barra de título: a la derecha lleva la
+// memoria en uso y los botones de la ventana. Las pestañas se encogen para verse todas: primero
+// pierden el título y quedan solo con el icono. Solo si ni así caben, se desplazan con la rueda.
 internal sealed class TabStrip : Control
 {
     private const string CloseGlyph = "\uE8BB";
@@ -12,6 +13,13 @@ internal sealed class TabStrip : Control
     private const string MutedGlyph = "\uE74F";
     private const string GlobeGlyph = "\uE774";
     private const string ListGlyph = "\uE70D";
+    private const string MinimizeGlyph = "\uE921";
+    private const string MaximizeGlyph = "\uE922";
+    private const string RestoreGlyph = "\uE923";
+    private const int ButtonWidth = 46;
+    private const int MemoryWidth = 70;
+    // Botones de la ventana, memoria y un hueco para arrastrar la ventana.
+    private const int RightSide = 3 * ButtonWidth + 4 + MemoryWidth + 16;
 
     private readonly IReadOnlyList<BrowserTab> _tabs;
     private readonly ToolTip _toolTip = new();
@@ -22,6 +30,26 @@ internal sealed class TabStrip : Control
     private int _hovered = -1;
     private int _scroll;
     private string _help = "";
+    private readonly Font _windowIcons = new("Segoe MDL2 Assets", 7.5f);
+    private readonly Font _memoryFont = new("Segoe UI", 8.5f);
+    private readonly Button _memory = new WindowButton("Memoria en uso");
+    private readonly Button _minimize = new WindowButton("Minimizar") { Text = MinimizeGlyph };
+    private readonly Button _maximize = new WindowButton("Maximizar") { Text = MaximizeGlyph };
+    private readonly Button _close = new WindowButton("Cerrar") { Text = CloseGlyph };
+
+    // No toma el foco: al volver de minimizar, el teclado sigue donde estaba.
+    private sealed class WindowButton : Button
+    {
+        public WindowButton(string name)
+        {
+            SetStyle(ControlStyles.Selectable, false);
+            AccessibleName = name;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            TabStop = false;
+            Margin = Padding.Empty;
+        }
+    }
 
     public TabStrip(IReadOnlyList<BrowserTab> tabs)
     {
@@ -31,6 +59,80 @@ internal sealed class TabStrip : Control
         SetStyle(ControlStyles.Selectable, false);
         Dock = DockStyle.Top;
         Height = 40;
+
+        _memory.Font = _memoryFont;
+        _memory.Text = "…";
+        _memory.Click += (_, _) => MemoryClicked?.Invoke();
+        _minimize.Font = _maximize.Font = _close.Font = _windowIcons;
+        _minimize.Click += (_, _) => { if (FindForm() is { } window) window.WindowState = FormWindowState.Minimized; };
+        _maximize.Click += (_, _) =>
+        {
+            if (FindForm() is not { } window) return;
+
+            window.WindowState = window.WindowState == FormWindowState.Maximized
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized;
+        };
+        _close.Click += (_, _) => FindForm()?.Close();
+
+        // Como en Windows: el botón de cerrar se pone rojo al pasar por encima.
+        _close.MouseEnter += (_, _) => _close.ForeColor = Color.White;
+        _close.MouseLeave += (_, _) => _close.ForeColor = _theme.Text;
+        _toolTip.SetToolTip(_minimize, "Minimizar");
+        _toolTip.SetToolTip(_close, "Cerrar");
+        Controls.AddRange([_memory, _minimize, _maximize, _close]);
+    }
+
+    public Control MemoryButton => _memory;
+
+    public event Action? MemoryClicked;
+
+    public void SetMemory(long bytes)
+    {
+        var text = $"{bytes / (1024 * 1024):N0} MB";
+        if (_memory.Text == text) return;
+
+        _memory.Text = text;
+        _memory.AccessibleName = "Memoria en uso: " + text;
+        _toolTip.SetToolTip(_memory, $"El navegador está usando {text} en total.\nClic para ver el detalle.");
+    }
+
+    public void SetMaximized(bool maximized)
+    {
+        _maximize.Text = maximized ? RestoreGlyph : MaximizeGlyph;
+        _maximize.AccessibleName = maximized ? "Restaurar" : "Maximizar";
+        _toolTip.SetToolTip(_maximize, _maximize.AccessibleName);
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        var size = new Size(Scaled(ButtonWidth), Scaled(32));
+        _close.Bounds = new Rectangle(new Point(Width - size.Width, 0), size);
+        _maximize.Bounds = new Rectangle(new Point(Width - 2 * size.Width, 0), size);
+        _minimize.Bounds = new Rectangle(new Point(Width - 3 * size.Width, 0), size);
+        _memory.Bounds = new Rectangle(
+            _minimize.Left - Scaled(MemoryWidth + 4), Scaled(5), Scaled(MemoryWidth), Scaled(24));
+    }
+
+    // Lo que no es una pestaña ni un botón actúa como barra de título (arrastrar, doble clic,
+    // menú de la ventana) y el borde superior sirve para cambiar el tamaño.
+    protected override void WndProc(ref Message m)
+    {
+        const int hitTest = 0x0084;
+        if (m.Msg == hitTest && FindForm() is { FormBorderStyle: FormBorderStyle.Sizable } window)
+        {
+            var at = (long)m.LParam;
+            var point = PointToClient(new Point((short)at, (short)(at >> 16)));
+            var edge = window.WindowState != FormWindowState.Maximized && point.Y < Scaled(5);
+            if (edge || (IndexAt(point) < 0 && !PlusBounds.Contains(point) && !ListBounds.Contains(point)))
+            {
+                m.Result = -1; // HTTRANSPARENT: decide la ventana.
+                return;
+            }
+        }
+
+        base.WndProc(ref m);
     }
 
     public event Action<BrowserTab>? TabSelected;
@@ -44,13 +146,27 @@ internal sealed class TabStrip : Control
     {
         _theme = theme;
         BackColor = theme.Strip;
+        foreach (var button in new[] { _memory, _minimize, _maximize, _close })
+        {
+            button.BackColor = theme.Strip;
+            button.ForeColor = theme.Text;
+            button.FlatAppearance.MouseOverBackColor = theme.Hover;
+            button.FlatAppearance.MouseDownBackColor = theme.Toolbar;
+        }
+
+        _memory.ForeColor = theme.Muted;
+        _close.FlatAppearance.MouseOverBackColor = Color.FromArgb(232, 17, 35);
+        _close.FlatAppearance.MouseDownBackColor = Color.FromArgb(160, 12, 25);
         Invalidate();
     }
 
     private int Scaled(int value) => LogicalToDeviceUnits(value);
 
+    // Ancho para las pestañas, sin contar la parte de la derecha.
+    private int Available => Math.Max(0, Width - Scaled(RightSide));
+
     // Con menos ancho que esto por pestaña se pasa a la vista compacta.
-    private bool Compact => _tabs.Count > 0 && (Width - Scaled(46)) / _tabs.Count < Scaled(110);
+    private bool Compact => _tabs.Count > 0 && (Available - Scaled(46)) / _tabs.Count < Scaled(110);
 
     // Ancho de la pestaña activa y de las demás. La activa conserva sitio para su botón de cerrar.
     private (int Active, int Other) Widths
@@ -60,15 +176,18 @@ internal sealed class TabStrip : Control
             var count = Math.Max(1, _tabs.Count);
             if (!Compact)
             {
-                var width = Math.Min((Width - Scaled(46)) / count, Scaled(240));
+                var width = Math.Max(0, Math.Min((Available - Scaled(46)) / count, Scaled(240)));
                 return (width, width);
             }
 
-            var space = Width - Scaled(78);
-            if (space / count >= Scaled(60)) return (space / count, space / count);
+            var space = Available - Scaled(78);
+            var other = space / count >= Scaled(60)
+                ? space / count
+                : Math.Max(Scaled(12), (space - Scaled(60)) / Math.Max(1, count - 1));
 
-            var other = Math.Max(Scaled(12), (space - Scaled(60)) / Math.Max(1, count - 1));
-            return (Scaled(60), other);
+            // Lo que sobra se lo queda la activa: así el borde derecho, y la X de la última
+            // pestaña, no se mueven al ir cerrando.
+            return (Math.Max(Scaled(60), space - other * (count - 1)), other);
         }
     }
 
@@ -87,11 +206,11 @@ internal sealed class TabStrip : Control
 
     private int TotalWidth => _tabs.Count == 0 ? 0 : Widths.Other * (_tabs.Count - 1) + Widths.Active;
 
-    private bool Overflows => Compact && TotalWidth > Width - Scaled(78);
+    private bool Overflows => Compact && TotalWidth > Available - Scaled(78);
 
     // Zona donde se ven las pestañas; si no caben, quedan fijos los botones de la derecha.
     private Rectangle Viewport =>
-        new(Scaled(6), 0, Overflows ? Math.Max(0, Width - Scaled(78)) : TotalWidth, Height);
+        new(Scaled(6), 0, Overflows ? Math.Max(0, Available - Scaled(78)) : TotalWidth, Height);
 
     private int MaxScroll => Math.Max(0, TotalWidth - Viewport.Width);
 
@@ -389,6 +508,8 @@ internal sealed class TabStrip : Control
             _toolTip.Dispose();
             _smallIcons.Dispose();
             _icons.Dispose();
+            _windowIcons.Dispose();
+            _memoryFont.Dispose();
         }
 
         base.Dispose(disposing);

@@ -22,6 +22,65 @@ internal static class Backgrounds
 
     private static string FileIn(string folder) => Path.Combine(folder, "fondo.jpg");
 
+    // Color que representa el fondo, para teñir con él el navegador; y si el fondo es oscuro.
+    public static (Color Color, bool Dark)? Accent(string name, string folder)
+    {
+        switch (name)
+        {
+            case "Amanecer": return (Color.FromArgb(232, 89, 127), false);
+            case "Mar": return (Color.FromArgb(44, 140, 153), true);
+            case "Aurora": return (Color.FromArgb(20, 140, 120), true);
+            case "Noche": return (Color.FromArgb(86, 90, 190), true);
+        }
+
+        if (name != Custom || !HasImage(folder)) return null;
+
+        try
+        {
+            using var stream = new MemoryStream(File.ReadAllBytes(FileIn(folder)));
+            using var image = Image.FromStream(stream);
+            using var small = new Bitmap(image, 48, 48);
+            return Dominant(small);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    // El tono vivo que más se repite: se reparten los píxeles en 24 tonos, pesando los más intensos.
+    private static (Color Color, bool Dark) Dominant(Bitmap image)
+    {
+        var weights = new double[24];
+        var sums = new double[24, 3];
+        double light = 0;
+        for (var x = 0; x < image.Width; x++)
+        {
+            for (var y = 0; y < image.Height; y++)
+            {
+                var pixel = image.GetPixel(x, y);
+                var brightness = pixel.GetBrightness();
+                light += brightness;
+
+                var weight = pixel.GetSaturation() * (1 - Math.Abs(brightness - 0.5) * 2);
+                var tone = (int)(pixel.GetHue() / 15) % 24;
+                weights[tone] += weight;
+                sums[tone, 0] += pixel.R * weight;
+                sums[tone, 1] += pixel.G * weight;
+                sums[tone, 2] += pixel.B * weight;
+            }
+        }
+
+        var dark = light / (image.Width * image.Height) < 0.5;
+        var best = Array.IndexOf(weights, weights.Max());
+        if (weights[best] < 1) return (Color.Gray, dark); // Una foto en blanco y negro.
+
+        return (Color.FromArgb(
+            (int)(sums[best, 0] / weights[best]),
+            (int)(sums[best, 1] / weights[best]),
+            (int)(sums[best, 2] / weights[best])), dark);
+    }
+
     public static bool HasImage(string folder) => File.Exists(FileIn(folder));
 
     // Valor CSS del fondo elegido, o null para el color normal del tema.

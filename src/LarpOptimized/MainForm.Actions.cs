@@ -66,11 +66,7 @@ internal sealed partial class MainForm
         items.Add(new ToolStripSeparator());
 
         var settings = AddSubmenu(items, "Ajustes").DropDownItems;
-        var themes = AddSubmenu(settings, "Tema").DropDownItems;
-        foreach (var theme in Theme.All)
-        {
-            AddItem(themes, theme.Name, "", () => ChooseTheme(theme), () => _theme == theme);
-        }
+        AddThemes(AddSubmenu(settings, "Tema").DropDownItems);
 
         var engines = AddSubmenu(settings, "Buscador").DropDownItems;
         foreach (var engine in AddressParser.Engines.Keys)
@@ -91,6 +87,7 @@ internal sealed partial class MainForm
         AddItem(settings, "Usar como navegador predeterminado…", "", ChooseAsDefaultBrowser);
         AddHomeItems(AddSubmenu(settings, "Página de inicio").DropDownItems);
         AddHomeItems(_homeMenu.Items);
+        AddThemes(AddSubmenu(_homeMenu.Items, "Tema").DropDownItems);
         _homeMenu.Closed += ReturnToPage;
         settings.Add(new ToolStripSeparator());
         AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
@@ -131,6 +128,7 @@ internal sealed partial class MainForm
         _tabMenu.Close();
         _keyMenu.Close();
         _homeMenu.Close();
+        _memoryMenu.Close();
         _suggestions.Hide();
     }
 
@@ -292,11 +290,56 @@ internal sealed partial class MainForm
         MessageBox.Show(this, "Se aplicará cuando cierres el navegador y lo vuelvas a abrir.", "LarpOptimized");
     }
 
-    private void ChooseTheme(Theme theme)
+    private void AddThemes(ToolStripItemCollection items)
     {
-        _settings.Theme = theme.Name;
+        foreach (var theme in Theme.All)
+        {
+            AddItem(items, theme.Name, "", () => ChooseTheme(theme.Name), () => _theme.Name == theme.Name);
+        }
+
+        items.Add(new ToolStripSeparator());
+        AddItem(items, Theme.OwnLight + "…", "", () => ChooseColor(Theme.OwnLight), () => _theme.Name == Theme.OwnLight);
+        AddItem(items, Theme.OwnDark + "…", "", () => ChooseColor(Theme.OwnDark), () => _theme.Name == Theme.OwnDark);
+        AddItem(items, Theme.FromBackground, "", () => ChooseTheme(Theme.FromBackground),
+            () => _theme.Name == Theme.FromBackground);
+    }
+
+    private void ChooseColor(string name)
+    {
+        using var dialog = new ColorDialog { Color = Color.FromArgb(255, Color.FromArgb(_settings.CustomColor)), FullOpen = true };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        _settings.CustomColor = dialog.Color.ToArgb();
+        ChooseTheme(name);
+    }
+
+    private void ChooseTheme(string name)
+    {
+        if (name == Theme.FromBackground && Backgrounds.Accent(_settings.Background, _folder) is null)
+        {
+            MessageBox.Show(this, "Primero elige un fondo para la página de inicio (Personalizar → Fondo).",
+                "LarpOptimized");
+            return;
+        }
+
+        _settings.Theme = name;
         SaveSettings();
-        ApplyTheme(theme);
+        ApplyTheme(CurrentTheme());
+        RefreshHome();
+    }
+
+    // El tema guardado; los que salen de un color se generan aquí.
+    private Theme CurrentTheme()
+    {
+        var own = Color.FromArgb(255, Color.FromArgb(_settings.CustomColor));
+        return _settings.Theme switch
+        {
+            Theme.OwnLight => Theme.FromColor(Theme.OwnLight, own, dark: false),
+            Theme.OwnDark => Theme.FromColor(Theme.OwnDark, own, dark: true),
+            Theme.FromBackground when Backgrounds.Accent(_settings.Background, _folder) is { } accent =>
+                Theme.FromColor(Theme.FromBackground, accent.Color, accent.Dark),
+            var name => Theme.Find(name),
+        };
     }
 
     private void ApplyTheme(Theme theme)
@@ -407,17 +450,6 @@ internal sealed partial class MainForm
         }
     }
 
-    protected override void WndProc(ref Message m)
-    {
-        if (_showMessage != 0 && m.Msg == _showMessage)
-        {
-            BringToUser();
-            Run(OpenBlankTabAsync);
-        }
-
-        base.WndProc(ref m);
-    }
-
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
 
@@ -454,6 +486,8 @@ internal sealed partial class MainForm
         var (glyph, color, help) = url switch
         {
             "" => (SearchGlyph, _theme.Muted, "Busca o escribe una dirección"),
+            _ when _active is { BadCertificate: true } =>
+                (WarningGlyph, Color.FromArgb(217, 48, 37), "El certificado de este sitio no es válido: no escribas datos"),
             _ when url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) =>
                 (LockGlyph, _theme.Muted, "Conexión cifrada"),
             _ when url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) =>
@@ -462,6 +496,7 @@ internal sealed partial class MainForm
         };
         _security.Text = glyph;
         _security.ForeColor = color;
+        _security.AccessibleName = help;
         _toolTip.SetToolTip(_security, help);
     }
 
@@ -562,6 +597,7 @@ internal sealed partial class MainForm
         if (on)
         {
             _stateBeforeFullScreen = WindowState;
+            _boundsBeforeFullScreen = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             WindowState = FormWindowState.Normal; // Necesario para que tape la barra de tareas.
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
@@ -570,6 +606,7 @@ internal sealed partial class MainForm
         {
             WindowState = FormWindowState.Normal;
             FormBorderStyle = FormBorderStyle.Sizable;
+            Bounds = _boundsBeforeFullScreen;
             WindowState = _stateBeforeFullScreen;
         }
     }
@@ -710,7 +747,7 @@ internal sealed partial class MainForm
 
             var answer = MessageBox.Show(this,
                 $"Hay una versión nueva (compilación {update.Build}). Se descargará, se instalará y el navegador "
-                + "se reiniciará; las pestañas abiertas se cerrarán. ¿Actualizar ahora?",
+                + "se reiniciará; tus pestañas se volverán a abrir. ¿Actualizar ahora?",
                 "LarpOptimized", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (answer != DialogResult.Yes) return;
 
@@ -720,6 +757,8 @@ internal sealed partial class MainForm
             if (IsDisposed) return;
 
             Process.Start(new ProcessStartInfo(installer, "/SILENT /NORESTART /relaunch=1") { UseShellExecute = true });
+            _settings.RestoreOnce = true;
+            SaveSettings();
             Close();
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException

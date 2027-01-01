@@ -21,6 +21,10 @@ internal sealed class BrowserTab : IDisposable
     public bool IsMuted { get; private set; }
     public bool IsClosed { get; private set; }
     public bool IsHome { get; set; }
+    public bool BadCertificate { get; set; } // La página cargó aunque su certificado no es válido.
+    public object? CertificateEvents { get; set; } // Se guarda para que siga avisando.
+    public bool EditingHome { get; set; } // Organizando los bloques de la página de inicio.
+    public bool OrganizeNext { get; set; } // Entrar a organizar cuando termine de cargar.
     public string PageHost { get; set; } = "";
     public string? PendingUrl { get; set; }
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
 namespace LarpOptimized;
@@ -49,8 +50,15 @@ internal sealed partial class MainForm
 
         _timer.Start();
 
-        // Si el motor se cayó, las pestañas se recuperan solas.
-        if ((_recovered || _settings.RestoreOnStart) && _previous is not null) RestoreSession();
+        // Si el motor se cayó o se acaba de actualizar, las pestañas se recuperan solas.
+        var restore = _recovered || _settings.RestoreOnStart || _settings.RestoreOnce;
+        if (_settings.RestoreOnce)
+        {
+            _settings.RestoreOnce = false;
+            SaveSettings();
+        }
+
+        if (restore && _previous is not null) RestoreSession();
         else if (_pendingLinks.Count == 0) await OpenBlankTabAsync();
 
         _ready = true;
@@ -132,6 +140,7 @@ internal sealed partial class MainForm
             if (tab.IsClosed) return false;
 
             Subscribe(tab, tab.View.CoreWebView2);
+            await WatchCertificateAsync(tab, tab.View.CoreWebView2);
             await ProtectVideoAsync(tab); // Antes de la primera navegación.
             if (tab.IsClosed) return false;
         }
@@ -147,6 +156,46 @@ internal sealed partial class MainForm
 
         if (tab == _active) UpdateToolbar();
         return true;
+    }
+
+    // Si alguien decide continuar pese a un aviso de certificado, el motor lo recuerda varios días y la
+    // dirección sigue empezando por https. Se le pregunta el estado real para no mostrar un candado.
+    private async Task WatchCertificateAsync(BrowserTab tab, CoreWebView2 core)
+    {
+        try
+        {
+            var security = core.GetDevToolsProtocolEventReceiver("Security.visibleSecurityStateChanged");
+            security.DevToolsProtocolEventReceived += (_, e) =>
+            {
+                var bad = HasCertificateError(e.ParameterObjectAsJson);
+                if (bad == tab.BadCertificate) return;
+
+                tab.BadCertificate = bad;
+                if (tab == _active) BeginInvoke(UpdateToolbar);
+            };
+            tab.CertificateEvents = security;
+            await core.CallDevToolsProtocolMethodAsync("Security.enable", "{}");
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or ArgumentException)
+        {
+            Errors.Log(ex); // Sin este aviso la pestaña funciona igual.
+        }
+    }
+
+    private static bool HasCertificateError(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("visibleSecurityState", out var state)
+                && state.TryGetProperty("certificateSecurityState", out var certificate)
+                && certificate.TryGetProperty("certificateNetworkError", out var error)
+                && error.GetString() is { Length: > 0 };
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     // Las pestañas recuperadas no arrancan el motor ni cargan nada hasta que se abren.
@@ -184,6 +233,7 @@ internal sealed partial class MainForm
         // Las contraseñas las gestiona el navegador (MainForm.Passwords.cs), no el motor.
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.WebMessageReceived += (_, e) => OnLoginMessage(tab, e);
+        core.WebMessageReceived += (_, e) => OnHomeMessage(tab, e);
         core.DOMContentLoaded += async (_, _) => await PreparePasswordsAsync(core);
         core.DOMContentLoaded += (_, _) => ContinueTranslation(tab, core);
         ApplyProtection(core);
@@ -258,6 +308,9 @@ internal sealed partial class MainForm
         if (e.Uri.StartsWith(HomePage.SearchPrefix, StringComparison.Ordinal))
         {
             e.Cancel = true;
+            // Es el buscador de la página de inicio; una web no puede usarlo.
+            if (!tab.IsHome) return;
+
             var url = SearchTarget(e.Uri[HomePage.SearchPrefix.Length..]);
             BeginInvoke(() => { if (!tab.IsClosed) core.Navigate(url); });
             return;
@@ -273,6 +326,8 @@ internal sealed partial class MainForm
 
         // NavigateToString llega como "data:"; solo la página de inicio se carga así desde el programa.
         tab.IsHome = e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
+        tab.EditingHome = tab.OrganizeNext && tab.IsHome;
+        tab.OrganizeNext = false;
         tab.PageHost = Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) ? uri.Host : "";
         tab.Blocked = 0;
         tab.SetLoading(true);

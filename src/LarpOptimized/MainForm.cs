@@ -72,6 +72,7 @@ internal sealed partial class MainForm : Form
     private BrowserTab? _active;
     private Theme _theme = Theme.All[0];
     private FormWindowState _stateBeforeFullScreen;
+    private Rectangle _boundsBeforeFullScreen;
     private bool _fullScreen;
     private bool _engineFailed;
     private bool _updating;
@@ -126,13 +127,18 @@ internal sealed partial class MainForm : Form
         PerformLayout();
 
         BuildMenus();
-        ApplyTheme(Theme.Find(_settings.Theme));
+        BuildWindow();
+        ApplyTheme(CurrentTheme());
 
-        // En pantallas pequeñas (laptops antiguas) se aprovecha todo el espacio.
-        if (Screen.PrimaryScreen is { } screen
-            && (screen.WorkingArea.Width < 1280 || screen.WorkingArea.Height < 800))
+        if (Screen.PrimaryScreen is { } screen)
         {
-            WindowState = FormWindowState.Maximized;
+            var area = screen.WorkingArea;
+            // Sin maximizar tampoco debe salirse de la pantalla: los botones de la ventana quedarían fuera.
+            var margin = LogicalToDeviceUnits(40);
+            Size = new Size(Math.Min(Width, area.Width - margin), Math.Min(Height, area.Height - margin));
+
+            // En pantallas pequeñas (laptops antiguas) se aprovecha todo el espacio.
+            if (area.Width < 1280 || area.Height < 800) WindowState = FormWindowState.Maximized;
         }
 
         _strip.TabSelected += SelectTab;
@@ -279,6 +285,8 @@ internal sealed partial class MainForm : Form
             _timer.Dispose();
             _translateTimer.Dispose();
             _outsideTimer.Dispose();
+            _memoryTimer.Dispose();
+            _memoryMenu.Dispose();
             _menu.Dispose();
             _shieldMenu.Dispose();
             _translateMenu.Dispose();

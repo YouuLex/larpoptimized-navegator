@@ -10,6 +10,11 @@ internal sealed record Theme(
     string Name, Color Strip, Color Toolbar, Color Field, Color Hover, Color Text, Color Muted, bool Dark,
     Color Logo, Color Mark, Color Arrow)
 {
+    // Temas que se generan a partir de un color.
+    public const string OwnLight = "Mi color, claro";
+    public const string OwnDark = "Mi color, oscuro";
+    public const string FromBackground = "Según mi fondo";
+
     public static readonly IReadOnlyList<Theme> All =
     [
         Create("Claro", 0xDEE1E6, 0xFFFFFF, 0xF1F3F4, 0xEBEDF0, false, 0xEA580C, 0xFFF7ED, 0x431407),
@@ -18,7 +23,60 @@ internal sealed record Theme(
         Create("Bosque", 0x14281D, 0x234032, 0x14281D, 0x1D3428, true, 0x2E9E5B, 0xF0FDF4, 0x0F3320),
         Create("Morado", 0x221A33, 0x392C57, 0x221A33, 0x2E2346, true, 0x7C4DDB, 0xFAF5FF, 0x2A1259),
         Create("Atardecer", 0xFFD0B0, 0xFFF6F0, 0xFFE8DA, 0xFFE0CE, false, 0xDB2777, 0xFFF1F2, 0x500724),
+        Create("Rosa", 0xF8CFE0, 0xFFF5F9, 0xFCE7F0, 0xFADBE9, false, 0xE11D74, 0xFFF1F7, 0x500730),
+        Create("Menta", 0xC4EBDD, 0xF4FCF9, 0xE1F5EE, 0xD5F0E7, false, 0x0F9D76, 0xF0FDF9, 0x063B2D),
+        Create("Café", 0x2A211C, 0x43352C, 0x2A211C, 0x382C25, true, 0xA9744F, 0xFFF8F1, 0x2B180B),
+        Create("Grafito", 0x2B2F36, 0x3F454F, 0x2B2F36, 0x353A43, true, 0x64748B, 0xF8FAFC, 0x0F172A),
+        Create("Negro", 0x000000, 0x121212, 0x000000, 0x1C1C1C, true, 0x3F3F46, 0xFFFFFF, 0x38BDF8),
     ];
+
+    // Todo el navegador a juego con un color: las superficies toman su tono y el logo, el color.
+    public static Theme FromColor(string name, Color seed, bool dark)
+    {
+        var hue = seed.GetHue();
+        var saturation = seed.GetSaturation() < 0.08f ? 0 : seed.GetSaturation(); // Los grises siguen grises.
+        Color Tone(float most, float light) => Hsl(hue, Math.Min(saturation, most), light);
+        var strong = saturation == 0 ? 0 : Math.Clamp(saturation, 0.5f, 0.85f);
+
+        return dark
+            ? Build(name, Tone(0.3f, 0.10f), Tone(0.25f, 0.18f), Tone(0.3f, 0.11f), Tone(0.25f, 0.15f), true,
+                Filled(hue, strong, 0.45f), Color.White, Hsl(hue, strong, 0.13f))
+            : Build(name, Tone(0.55f, 0.875f), Tone(0.5f, 0.975f), Tone(0.45f, 0.935f), Tone(0.45f, 0.90f), false,
+                Filled(hue, strong, 0.42f), Hsl(hue, strong, 0.97f), Hsl(hue, strong, 0.14f));
+    }
+
+    // Color de relleno del logo. Los amarillos y verdes son muy luminosos: se oscurecen para que lo claro
+    // que va encima se vea.
+    private static Color Filled(float hue, float saturation, float light)
+    {
+        static double Linear(byte value) => Math.Pow((value / 255.0 + 0.055) / 1.055, 2.4);
+        var color = Hsl(hue, saturation, light);
+        while (0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B) > 0.27)
+        {
+            color = Hsl(hue, saturation, light -= 0.02f);
+        }
+
+        return color;
+    }
+
+    private static Color Hsl(float hue, float saturation, float light)
+    {
+        var chroma = (1 - Math.Abs(2 * light - 1)) * saturation;
+        var part = hue / 60f;
+        var second = chroma * (1 - Math.Abs(part % 2 - 1));
+        var (r, g, b) = (int)part switch
+        {
+            0 => (chroma, second, 0f),
+            1 => (second, chroma, 0f),
+            2 => (0f, chroma, second),
+            3 => (0f, second, chroma),
+            4 => (second, 0f, chroma),
+            _ => (chroma, 0f, second),
+        };
+        var add = light - chroma / 2;
+        int Byte(float value) => Math.Clamp((int)Math.Round((value + add) * 255), 0, 255);
+        return Color.FromArgb(Byte(r), Byte(g), Byte(b));
+    }
 
     // Sin tema elegido se sigue el modo claro u oscuro de Windows.
     public static Theme Find(string? name) =>
@@ -31,9 +89,12 @@ internal sealed record Theme(
 
     private static Theme Create(string name, int strip, int toolbar, int field, int hover, bool dark,
         int logo, int mark, int arrow) =>
-        new(name, Rgb(strip), Rgb(toolbar), Rgb(field), Rgb(hover),
-            Rgb(dark ? 0xE8EAED : 0x202124), Rgb(dark ? 0xA0A6AD : 0x5F6368), dark,
-            Rgb(logo), Rgb(mark), Rgb(arrow));
+        Build(name, Rgb(strip), Rgb(toolbar), Rgb(field), Rgb(hover), dark, Rgb(logo), Rgb(mark), Rgb(arrow));
+
+    private static Theme Build(string name, Color strip, Color toolbar, Color field, Color hover, bool dark,
+        Color logo, Color mark, Color arrow) =>
+        new(name, strip, toolbar, field, hover,
+            Rgb(dark ? 0xE8EAED : 0x202124), Rgb(dark ? 0xA0A6AD : 0x5F6368), dark, logo, mark, arrow);
 
     private static Color Rgb(int value) => Color.FromArgb(unchecked((int)0xFF000000) | value);
 

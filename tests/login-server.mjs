@@ -1,5 +1,8 @@
-// Página de inicio de sesión local para las pruebas de contraseñas.
+// Páginas locales para las pruebas: inicio de sesión y traducción. Con LARP_CERT y LARP_KEY
+// sirve además por https en el puerto 8443 con un certificado que no es de confianza.
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 
 const form = `<!doctype html><meta charset="utf-8"><title>Acceso de prueba</title>
 <form method="post" action="/entrar">
@@ -26,7 +29,7 @@ const english = `<!doctype html><meta charset="utf-8"><title>English page</title
 const second = `<!doctype html><meta charset="utf-8"><title>Second page</title>
 <p id="perro">The dog is running in the garden.</p>`;
 
-http.createServer((request, response) => {
+const serve = (request, response) => {
   if (request.method === 'POST') {
     response.writeHead(303, { Location: '/dentro' });
     response.end();
@@ -38,4 +41,10 @@ http.createServer((request, response) => {
     '/cambiar': change, '/ingles': english, '/ingles2': second,
   };
   response.end(pages[request.url] ?? form);
-}).listen(8123);
+};
+
+http.createServer(serve).listen(8123);
+if (process.env.LARP_CERT) {
+  const options = { cert: fs.readFileSync(process.env.LARP_CERT), key: fs.readFileSync(process.env.LARP_KEY) };
+  https.createServer(options, serve).listen(8443);
+}

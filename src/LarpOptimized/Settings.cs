@@ -31,6 +31,13 @@ internal sealed class Settings
     public bool? Fahrenheit { get; set; }
     public bool HomeFavorites { get; set; } = true;
     public bool HomeRecent { get; set; } = true;
+    // Bloques colocados por el usuario; sin elección (null) salen los de arriba, como en versiones anteriores.
+    public List<HomeBlock>? Home { get; set; }
+    public string Note { get; set; } = "";
+    // Color elegido para los temas «Mi color».
+    public int CustomColor { get; set; } = unchecked((int)0xFF7C4DDB);
+    // Tras actualizarse, la siguiente vez que abre recupera las pestañas.
+    public bool RestoreOnce { get; set; }
     public string Background { get; set; } = Backgrounds.None;
     public long BlockedTotal { get; set; }
     public List<string> AllowedSites { get; set; } = [];
@@ -48,6 +55,8 @@ internal sealed class Settings
                 loaded.SearchEngine ??= "Google";
                 loaded.VideoMode ??= "Normal";
                 loaded.Background ??= Backgrounds.None;
+                loaded.Note ??= "";
+                if (loaded.Home is not null) loaded.Home = HomeLayout.Clean(loaded.Home);
                 if (loaded.WeatherPlace is { Name: null } or { Region: null }) loaded.WeatherPlace = null;
                 return loaded;
             }
