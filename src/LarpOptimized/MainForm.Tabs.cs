@@ -250,9 +250,16 @@ internal sealed partial class MainForm
 
         core.WebResourceRequested += (_, e) => BlockAd(tab, e);
         core.NavigationStarting += (_, e) => OnNavigationStarting(tab, core, e);
-        core.NavigationCompleted += (_, _) =>
+        core.NavigationCompleted += (_, e) =>
         {
             tab.SetLoading(false);
+            // Una página de error sin respuesta no trae icono: no debe quedarse el del sitio anterior.
+            if (!e.IsSuccess && e.HttpStatusCode == 0 && e.WebErrorStatus
+                is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted))
+            {
+                tab.SetIcon(null);
+            }
+
             if (tab == _active) UpdateToolbar();
             if (tab.IsHome) Run(() => SyncHomeAsync(tab)); // Al volver con Atrás puede estar desactualizada.
         };

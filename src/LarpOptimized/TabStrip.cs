@@ -30,6 +30,8 @@ internal sealed class TabStrip : Control
     private int _hovered = -1;
     private int _scroll;
     private string _help = "";
+    private string _memoryHelp = "";
+    private bool _memoryMenuOpen;
     private readonly Font _windowIcons = new("Segoe MDL2 Assets", 7.5f);
     private readonly Font _memoryFont = new("Segoe UI", 8.5f);
     private readonly Button _memory = new WindowButton("Memoria en uso");
@@ -94,7 +96,15 @@ internal sealed class TabStrip : Control
 
         _memory.Text = text;
         _memory.AccessibleName = "Memoria en uso: " + text;
-        _toolTip.SetToolTip(_memory, $"El navegador está usando {text} en total.\nClic para ver el detalle.");
+        _memoryHelp = $"El navegador está usando {text} en total.\nClic para ver el detalle.";
+        if (!_memoryMenuOpen) _toolTip.SetToolTip(_memory, _memoryHelp);
+    }
+
+    // Con el menú de la memoria abierto, el aviso emergente taparía sus cifras.
+    public void SetMemoryMenuOpen(bool open)
+    {
+        _memoryMenuOpen = open;
+        _toolTip.SetToolTip(_memory, open ? null : _memoryHelp);
     }
 
     public void SetMaximized(bool maximized)

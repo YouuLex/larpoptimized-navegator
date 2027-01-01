@@ -366,7 +366,7 @@ internal sealed partial class MainForm
         ThemePasswordBar();
 
         _strip.SetTheme(theme);
-        _menuRenderer = new ToolStripProfessionalRenderer(new MenuColors(theme));
+        _menuRenderer = new MenuRenderer(theme);
         ThemeMenu(_menu, _menuRenderer);
         ThemeMenu(_translateMenu, _menuRenderer);
         ThemeMenu(_homeMenu, _menuRenderer);

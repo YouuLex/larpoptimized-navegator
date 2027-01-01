@@ -71,6 +71,7 @@ internal sealed partial class MainForm
         };
         _strip.MemoryButton.MouseUp += (_, _) => _dismissedBy = null;
         _memoryMenu.Closed += ReturnToPage;
+        _memoryMenu.Closed += (_, _) => _strip.SetMemoryMenuOpen(false);
         _memoryTimer.Tick += (_, _) => UpdateMemory();
         SizeChanged += (_, _) => _strip.SetMaximized(WindowState == FormWindowState.Maximized);
         Shown += (_, _) =>
@@ -134,6 +135,7 @@ internal sealed partial class MainForm
         if (_menuRenderer is not null) ThemeMenu(_memoryMenu, _menuRenderer);
         _menuButton.Focus(); // Como en los demás menús: el teclado no debe quedarse en la página.
         _menuOwner = _strip.MemoryButton;
+        _strip.SetMemoryMenuOpen(true);
         _memoryMenu.Show(_strip.MemoryButton, new Point(_strip.MemoryButton.Width, _strip.MemoryButton.Height),
             ToolStripDropDownDirection.BelowLeft);
     }

@@ -170,6 +170,21 @@ internal sealed record Theme(
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 }
 
+// Dibujo de los menús. El texto desactivado usa el gris del tema: el de Windows no se lee en temas oscuros.
+internal sealed class MenuRenderer(Theme theme) : ToolStripProfessionalRenderer(new MenuColors(theme))
+{
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        if (e.Item.Enabled)
+        {
+            base.OnRenderItemText(e);
+            return;
+        }
+
+        TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, theme.Muted, e.TextFormat);
+    }
+}
+
 // Colores del menú desplegable.
 internal sealed class MenuColors(Theme theme) : ProfessionalColorTable
 {
