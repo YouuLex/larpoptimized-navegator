@@ -551,7 +551,8 @@ ClickUI 'Traducir al español'
 Start-Sleep -Seconds 12
 $article = Page 'en.wikipedia.org' 'document.getElementById(`mw-content-text`).innerText.slice(0, 1500)'
 Write-Host "E2E AVISO: artículo: $article"
-Write-Host "E2E AVISO: signos repetidos en el artículo: $([regex]::Matches($article, ',\s*,|(?<!\.)\.\s?\.(?!\.)|,\)').Count)"
+$repeated = [regex]::Matches($article, ',\s*,|(?<!\.)\.\s?\.(?!\.)|,\)').Count
+Write-Host "E2E AVISO: signos repetidos en el artículo: $repeated"
 Check 'un artículo real se traduce' ($article -match 'navegador') 'sin texto en español'
 Shot 26
 
