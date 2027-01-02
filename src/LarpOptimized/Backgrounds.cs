@@ -133,7 +133,7 @@ internal static class Backgrounds
     }
 
     // Las fotos de teléfono suelen venir giradas, con la posición anotada aparte.
-    private static void Straighten(Image image)
+    public static void Straighten(Image image)
     {
         const int orientation = 0x0112;
         if (!image.PropertyIdList.Contains(orientation)) return;

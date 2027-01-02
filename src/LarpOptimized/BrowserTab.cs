@@ -23,8 +23,9 @@ internal sealed class BrowserTab : IDisposable
     public bool IsHome { get; set; }
     public bool BadCertificate { get; set; } // La página cargó aunque su certificado no es válido.
     public object? CertificateEvents { get; set; } // Se guarda para que siga avisando.
-    public bool EditingHome { get; set; } // Organizando los bloques de la página de inicio.
-    public bool OrganizeNext { get; set; } // Entrar a organizar cuando termine de cargar.
+    public bool EditingHome { get; set; } // Personalizando la página de inicio.
+    public bool OrganizeNext { get; set; } // Entrar a personalizar cuando termine de cargar.
+    public string? SelectWidget { get; set; } // Widget recién añadido: debe salir elegido al repintar.
     public string PageHost { get; set; } = "";
     public string? PendingUrl { get; set; }
 

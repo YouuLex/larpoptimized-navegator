@@ -14,9 +14,10 @@ C#, WinForms y WebView2.
   puede repartir esa memoria en varios grupos ("WebView2"): eso lo decide Windows.
 - Con muchas pestañas: se encogen hasta quedar solo con el icono para verse todas (la rueda desplaza solo si ni así caben). Hay buscador de pestañas (Ctrl+Shift+A), "Cerrar las demás" con clic derecho y Ctrl+1 a Ctrl+9.
 - Página de inicio con buscador, favoritos y recientes. Buscador a elegir: Google, Bing, Brave o DuckDuckGo.
-- La página de inicio se organiza con "✎ Organizar": los bloques (logo, buscador, reloj, clima, calendario,
-  nota, favoritos, recientes y anuncios bloqueados) se arrastran, cambian de ancho, se quitan y se añaden.
-  Con "Personalizar" se elige el fondo (de color o una imagen tuya) y el tema. El clima es de
+- La página de inicio se arma con widgets: "✎ Personalizar" abre un panel dentro de la página. Los widgets se
+  arrastran, se estiran desde la esquina y se les elige forma y fondo. Hay reloj, clima, calendario, notas,
+  anuncios bloqueados, logo, buscador, favoritos y recientes, y propios: imágenes y accesos directos.
+  En el mismo panel se elige el tema y el fondo (de color o una imagen tuya). El clima es de
   [Open-Meteo.com](https://open-meteo.com/) (datos CC BY 4.0; su servicio gratuito es solo para uso no
   comercial). Está apagado hasta que elijas una ciudad.
 - Temas: varios fijos, uno a partir del color que elijas (claro u oscuro) y "Según mi fondo".

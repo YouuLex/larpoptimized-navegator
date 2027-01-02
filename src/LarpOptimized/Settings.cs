@@ -31,7 +31,9 @@ internal sealed class Settings
     public bool? Fahrenheit { get; set; }
     public bool HomeFavorites { get; set; } = true;
     public bool HomeRecent { get; set; } = true;
-    // Bloques colocados por el usuario; sin elección (null) salen los de arriba, como en versiones anteriores.
+    // Widgets colocados en la cuadrícula; sin elección (null) salen los de versiones anteriores o los de fábrica.
+    public List<HomeWidget>? Widgets { get; set; }
+    // De versiones anteriores: bloques sin posición y el texto de la única nota.
     public List<HomeBlock>? Home { get; set; }
     public string Note { get; set; } = "";
     // Color elegido para los temas «Mi color».
@@ -56,7 +58,7 @@ internal sealed class Settings
                 loaded.VideoMode ??= "Normal";
                 loaded.Background ??= Backgrounds.None;
                 loaded.Note ??= "";
-                if (loaded.Home is not null) loaded.Home = HomeLayout.Clean(loaded.Home);
+                if (loaded.Widgets is not null) loaded.Widgets = HomeLayout.Clean(loaded.Widgets);
                 if (loaded.WeatherPlace is { Name: null } or { Region: null }) loaded.WeatherPlace = null;
                 return loaded;
             }

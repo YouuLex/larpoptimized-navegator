@@ -370,9 +370,17 @@ Start-Sleep -Seconds 2
 CloseBrowser
 Stop-Process -Id $server.Id
 
-# Página de inicio: logos de los sitios, reloj, clima y fondos.
+# Página de inicio: logos de los sitios, reloj, clima, fondos y widgets. El panel de personalizar está en la página.
 function Inicio { node tests/home.mjs estado | ConvertFrom-Json }
 function Keys($text, $wait) { [System.Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -Seconds $wait }
+function Home($expression) { (node tests/home.mjs ejecutar $expression) -join ' ' }
+function Tap($selector, $wait = 3) { node tests/home.mjs clic $selector | Write-Host; Start-Sleep -Seconds $wait }
+function Drag($selector, $columns, $rows) { node tests/home.mjs arrastrar $selector $columns $rows | Write-Host; Start-Sleep -Seconds 3 }
+function Panel { [int](Home 'document.querySelectorAll(`.panel`).length') }
+# Los widgets con su sitio: tipo@columna,fila,ancho,alto.
+function Widgets { Home 'Array.from(document.querySelectorAll(`.w`), w => w.dataset.tipo + `@` + [`--x`,`--y`,`--w`,`--h`].map(p => w.style.getPropertyValue(p)).join(`,`)).sort().join(` `)' }
+function Place($kind) { Home "(w => [``--x``,``--y``,``--w``,``--h``].map(p => w?.style.getPropertyValue(p)).join(``,``))(document.querySelector(``[data-tipo=$kind]``))" }
+function Colour($name) { Home "getComputedStyle(document.documentElement).getPropertyValue(``--$name``)" }
 # Clic de verdad en el botón "Personalizar", abajo a la derecha de la página.
 function Customize {
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -380,7 +388,18 @@ function Customize {
     Start-Sleep -Milliseconds 300
     [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
     [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 3
+}
+function Done { Tap '.panel header [data-op=organizar]' }
+function Picture($path, $from, $to) {
+    $picture = New-Object System.Drawing.Bitmap 3000, 2000
+    $graphics = [System.Drawing.Graphics]::FromImage($picture)
+    $area = New-Object System.Drawing.Rectangle 0, 0, 3000, 2000
+    $brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $area, ([System.Drawing.Color]::$from), ([System.Drawing.Color]::$to), 45
+    $graphics.FillRectangle($brush, $area)
+    $graphics.FillEllipse([System.Drawing.Brushes]::Gold, 2200, 250, 450, 450)
+    $picture.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    $graphics.Dispose(); $picture.Dispose()
 }
 $data = "$env:LOCALAPPDATA\LarpOptimized"
 
@@ -399,87 +418,139 @@ Start-Sleep -Seconds 10
 $plain = Memory
 
 Customize
-Check 'el botón Personalizar abre las opciones' ([bool](FindUI 'Organizar los bloques')) 'sin menú'
+Check 'el botón Personalizar abre el panel en la página' ((Panel) -eq 1) (Panel)
 Shot 20
-ClickUI 'Mostrar en la página'
-ClickUI 'Clima'
+Tap '[data-nuevo=clima]'
 Keys 'Bogota{ENTER}' 7
 Shot 21
 Keys '{ENTER}' 10
 $state = Inicio
-Check 'la tarjeta del clima muestra la temperatura' ($state.clima -match '°' -and $state.detalle -like '*Bogot*') "$($state.clima) / $($state.detalle)"
+Check 'el widget del clima muestra la temperatura' ($state.clima -match '°' -and $state.detalle -like '*Bogot*') "$($state.clima) / $($state.detalle)"
 
 # El equipo de pruebas usa la región de EE. UU. (°F): se cambia a la otra unidad.
 $unit = $state.clima.Substring($state.clima.Length - 1)
-Customize
-ClickUI 'Temperatura en °F'
-Start-Sleep -Seconds 8
+Tap '[data-pestana=estilo]'
+Tap '[data-op=unidad]' 8
 $state = Inicio
 Check 'la unidad de temperatura se puede cambiar' ($state.clima -match '°[CF]$' -and !$state.clima.EndsWith($unit)) "$unit -> $($state.clima)"
 
-Customize
-ClickUI 'Fondo'
-ClickUI 'Amanecer'
+Tap '.vista[data-valor=Amanecer]'
 $state = Inicio
-Check 'el fondo de color se aplica' ($state.fondo -eq 'fondo' -and $state.estilo -like '*#ff9a76*') $state.estilo
+Check 'el fondo de color se aplica' ($state.fondo -match 'fondo' -and $state.estilo -like '*#ff9a76*') $state.estilo
 Shot 22
 
-$picture = New-Object System.Drawing.Bitmap 3000, 2000
-$graphics = [System.Drawing.Graphics]::FromImage($picture)
-$area = New-Object System.Drawing.Rectangle 0, 0, 3000, 2000
-$brush = New-Object System.Drawing.Drawing2D.LinearGradientBrush $area, ([System.Drawing.Color]::SeaGreen), ([System.Drawing.Color]::MidnightBlue), 45
-$graphics.FillRectangle($brush, $area)
-$graphics.FillEllipse([System.Drawing.Brushes]::Gold, 2200, 250, 450, 450)
-$picture.Save('C:\larp-fondo.png', [System.Drawing.Imaging.ImageFormat]::Png)
-$graphics.Dispose(); $picture.Dispose()
-
-Customize
-ClickUI 'Fondo'
-ClickUI 'Elegir imagen…'
-Start-Sleep -Seconds 3
+Picture 'C:\larp-fondo.png' SeaGreen MidnightBlue
+Tap '[data-op=elegirfondo]'
 Keys 'C:\larp-fondo.png{ENTER}' 7
 $size = (Get-Item "$data\fondo.jpg" -ErrorAction SilentlyContinue).Length
 Check 'la imagen propia se guarda reducida' ($size -gt 0 -and $size -le 500000) "$size bytes"
 $state = Inicio
 Check 'la imagen propia se ve de fondo' ($state.estilo -like '*data:image/jpeg*') $state.estilo
+Done
+Check 'Listo cierra el panel' ((Panel) -eq 0) (Panel)
 Shot 23
 Start-Sleep -Seconds 10
 $heavy = Memory
 Write-Host "E2E MEMORIA inicio: $plain MB sin fondo ni clima, $heavy MB con imagen propia y clima"
 
+# Widgets: arrastrar, estirar, cambiar la forma y añadir propios.
 Customize
-ClickUI 'Mostrar en la página'
-ClickUI 'Reloj y fecha'
-$state = Inicio
-Check 'el reloj se puede quitar' (!$state.hora) $state.hora
-Customize
-ClickUI 'Mostrar en la página'
-ClickUI 'Reloj y fecha'
+Write-Host "E2E AVISO: widgets al empezar: $(Widgets)"
+node tests/home.mjs soltar nota 0 0 | Write-Host
+Start-Sleep -Seconds 3
+Check 'un widget arrastrado desde el panel queda donde se suelta' ((Place 'nota') -eq '0,0,4,3') (Place 'nota')
+Drag '[data-tipo=nota] .estirar' 2 1
+Check 'un widget se estira desde la esquina' ((Place 'nota') -eq '0,0,6,4') (Place 'nota')
+Drag '[data-tipo=nota]' 3 0
+Check 'un widget se mueve arrastrándolo' ((Place 'nota') -eq '3,0,6,4') (Place 'nota')
+Tap '[data-tipo=nota]' 1
+Tap '.ajuste:not([hidden]) [data-valor=hoja]'
+Tap '.ajuste:not([hidden]) [data-valor=color]'
+Tap '.ajuste:not([hidden]) [data-medida=w][data-paso=''-1'']'
+$look = Home '(w => w.dataset.forma + `/` + w.dataset.relleno)(document.querySelector(`[data-tipo=nota]`))'
+Check 'se eligen forma, fondo y tamaño en el panel' ($look -eq 'hoja/color' -and (Place 'nota') -eq '3,0,5,4') "$look $(Place 'nota')"
+Shot 29
 
+Picture 'C:\larp-foto.png' OrangeRed Purple
+Tap '[data-nuevo=imagen]'
+Keys 'C:\larp-foto.png{ENTER}' 8
+$photo = Home 'document.querySelector(`img[data-foto]`)?.naturalWidth ?? 0'
+$files = @(Get-ChildItem "$data\widgets" -ErrorAction SilentlyContinue)
+Check 'se puede poner una imagen propia como widget' ([int]$photo -gt 0 -and $files.Count -eq 1 -and $files[0].Length -le 320000) "$photo px, $($files.Count) archivos, $($files[0].Length) bytes"
+Tap '.ajuste:not([hidden]) [data-valor=redonda]'
+
+Tap '[data-nuevo=enlace]'
+node tests/home.mjs escribir '.ajuste:not([hidden]) [data-campo=texto]' 'Mi codigo' | Write-Host
+node tests/home.mjs escribir '.ajuste:not([hidden]) [data-campo=url]' 'github.com' | Write-Host
+Tap '.ajuste:not([hidden]) [data-guardar]'
+$link = Home '(a => a ? a.href + ` ` + a.textContent.trim() + ` ` + !!a.querySelector(`img`) : ``)(document.querySelector(`.acceso`))'
+Check 'se puede crear un acceso directo, con el logo del sitio' ($link -like 'https://github.com/ *Mi codigo true') $link
+Shot 30
+
+Tap '[data-nuevo=calendario]'
+$added = Place 'calendario'
+Check 'un clic en la galería añade el widget' ($added -match ',4,4$') $added
+node tests/home.mjs tecla Delete | Write-Host
+Start-Sleep -Seconds 3
+Check 'Supr quita el widget elegido' ((Place 'calendario') -eq ',,,') (Place 'calendario')
+Tap '[data-tipo=favoritos] .x'
+Check 'la X quita un widget' ((Place 'favoritos') -eq ',,,') (Place 'favoritos')
+Tap '[data-nuevo=favoritos]'
+Check 'y se puede volver a poner' ((Place 'favoritos') -match ',10,2$') (Place 'favoritos')
+node tests/home.mjs tecla Escape | Write-Host
+Start-Sleep -Seconds 3
+Check 'Esc termina de personalizar' ((Panel) -eq 0) (Panel)
+Check 'sin personalizar no quedan tiradores' ([int](Home 'document.querySelectorAll(`.x, .estirar`).length') -eq 0) 'quedan'
+
+node tests/home.mjs escribir 'textarea[data-nota]' 'Comprar pan y leche' | Write-Host
+Start-Sleep -Seconds 3
+$layout = Widgets
+Shot 31
 CloseBrowser
 OpenBrowser
-Start-Sleep -Seconds 6
+Start-Sleep -Seconds 8
+$note = Home 'document.querySelector(`textarea[data-nota]`)?.value'
 $state = Inicio
-Check 'la personalización se conserva al reabrir' ($state.hora -and $state.clima -match '°' -and $state.estilo -like '*data:image/jpeg*') "$($state.hora) / $($state.clima)"
+Check 'la nota se conserva al reabrir' ($note -eq 'Comprar pan y leche') $note
+Check 'los widgets se conservan al reabrir' ((Widgets) -eq $layout) "$layout / $(Widgets)"
+Check 'la imagen del widget sigue al reabrir' ([int](Home 'document.querySelector(`img[data-foto]`)?.naturalWidth ?? 0') -gt 0) 'sin imagen'
+Check 'el fondo y el clima se conservan al reabrir' ($state.clima -match '°' -and $state.estilo -like '*data:image/jpeg*') "$($state.clima) / $($state.estilo)"
 
-# Cambio hecho mientras se está en una web: al volver con Atrás, el inicio ya está al día.
+# Quitar una nota escrita pide confirmación; Intro elige "No".
+Customize
+Tap '[data-tipo=nota] .x' 2
+Keys '{ENTER}' 3
+Check 'una nota escrita no se borra sin confirmar' ((Place 'nota') -ne ',,,') (Place 'nota')
+Tap '[data-op=restablecer]'
+$now = Widgets
+Check 'restablecer recupera el diseño y conserva lo propio' ($now -match 'reloj@' -and $now -match 'nota@' -and $now -match 'imagen@' -and $now -match 'enlace@' -and (Place 'logo') -eq '3,2,6,2') $now
+Done
+
+# Cambio hecho en otra pestaña: al volver con Atrás, el inicio ya está al día.
 Go 'https://example.com'
+TypeKeys '^t' 4
 TypeKeys '%f' 2
 ClickUI 'Ajustes'
-ClickUI 'Página de inicio'
-ClickUI 'Fondo'
-ClickUI 'Mar'
+ClickUI 'Personalizar la página de inicio…'
+Start-Sleep -Seconds 3
+Check 'Ajustes abre el mismo panel' ((Panel) -eq 1) (Panel)
+Tap '[data-pestana=estilo]'
+Tap '.vista[data-valor=Mar]'
+Done
+TypeKeys '^w' 2
 TypeKeys '%{LEFT}' 6
 $state = Inicio
 Check 'al volver atrás el inicio está al día' ($state.estilo -like '*#0f2027*') $state.estilo
 Shot 24
 
+$before = Widgets
 Go 'https://example.com'
-node tests/home.mjs atacar
+node tests/home.mjs atacar | Write-Host
 Start-Sleep -Seconds 3
-Check 'una web no puede abrir el menú de personalizar' (!(FindUI 'Organizar los bloques')) 'se abrió'
+TypeKeys '%{HOME}' 6
+Check 'una web no puede cambiar la página de inicio' ((Widgets) -eq $before -and (Panel) -eq 0) "$before / $(Widgets)"
 
-# Al borrar los datos solo quedan los logos de los favoritos.
+# Al borrar los datos solo quedan los logos de los favoritos y accesos directos.
 $before = @(Get-ChildItem "$data\iconos" -ErrorAction SilentlyContinue).Count
 TypeKeys '^+{DEL}' 3
 Keys '{LEFT}{ENTER}' 3
@@ -488,55 +559,9 @@ $after = @(Get-ChildItem "$data\iconos" -ErrorAction SilentlyContinue).Count
 Check 'al borrar datos se borran los logos del historial' ($before -ge 2 -and $after -eq 1) "$before antes, $after después"
 CloseBrowser
 
-# Bloques de la página de inicio y temas.
-function Home($expression) { (node tests/home.mjs ejecutar $expression) -join ' ' }
-function Blocks { Home 'Array.from(document.querySelectorAll(`.bloque`), b => b.dataset.id + b.classList[1]).join()' }
-function Press($selector) { Home "document.querySelector(``$selector``).click()" | Out-Null; Start-Sleep -Seconds 3 }
-function Colour($name) { Home "getComputedStyle(document.documentElement).getPropertyValue(``--$name``)" }
-
+# Temas.
 OpenBrowser
 Start-Sleep -Seconds 6
-Write-Host "E2E AVISO: bloques al empezar: $(Blocks)"
-Press '[data-op=organizar]'
-$controls = [int](Home 'document.querySelectorAll(`.barra`).length')
-Check 'Organizar muestra los controles de cada bloque' ($controls -ge 4) "$controls"
-Press '[data-op=poner][data-id=calendario]'
-Press '[data-op=poner][data-id=nota]'
-$now = Blocks
-Check 'se pueden añadir calendario y nota' ($now -match 'calendariot2' -and $now -match 'notat2') $now
-Shot 29
-Press '[data-id=calendario] [data-op=tamano]'
-$now = Blocks
-Check 'un bloque cambia de ancho' ($now -match 'calendariot4') $now
-Press '[data-id=calendario] [data-op=tamano]'
-Press '[data-id=calendario] [data-op=tamano]'
-$first = (Blocks).Split(',')[0]
-Press '[data-id=reloj] [data-paso=''1'']'
-$now = Blocks
-Check 'las flechas mueven un bloque' ($now.Split(',')[0] -ne $first) "$first -> $now"
-node tests/home.mjs arrastrar nota reloj | Out-Null
-Start-Sleep -Seconds 3
-$now = Blocks
-Check 'un bloque se mueve arrastrándolo' ($now.IndexOf('nota') -ge 0 -and $now.IndexOf('nota') -lt $now.IndexOf('reloj')) $now
-Press '[data-id=favoritos] [data-op=quitar]'
-Check 'un bloque se puede quitar' ((Blocks) -notmatch 'favoritos') (Blocks)
-Press '[data-op=poner][data-id=favoritos]'
-Check 'y volver a poner' ((Blocks) -match 'favoritos') (Blocks)
-Shot 30
-Press 'button.listo'
-$controls = [int](Home 'document.querySelectorAll(`.barra`).length')
-Check 'Listo termina de organizar' ($controls -eq 0) "$controls"
-node tests/home.mjs escribir 'Comprar pan y leche' | Out-Null
-Start-Sleep -Seconds 3
-$layout = Blocks
-Shot 31
-CloseBrowser
-OpenBrowser
-Start-Sleep -Seconds 6
-$note = Home 'document.getElementById(`nota`)?.value'
-Check 'la nota se conserva al reabrir' ($note -eq 'Comprar pan y leche') $note
-Check 'la colocación se conserva al reabrir' ((Blocks) -eq $layout) "$layout / $(Blocks)"
-
 TypeKeys '%f' 2
 ClickUI 'Ajustes'
 ClickUI 'Tema'
@@ -556,18 +581,21 @@ $colour = Colour 'logo'
 Check 'se puede elegir un color propio' ((Get-Content "$data\ajustes.json" -Raw) -match '"Theme":"Mi color, oscuro"' -and (Colour 'bottom') -ne '#f8cfe0') $colour
 Shot 35
 Customize
-ClickUI 'Fondo'
-ClickUI 'Mar'
-Customize
-ClickUI 'Tema'
-ClickUI 'Según mi fondo'
+Tap '[data-pestana=estilo]'
+Tap '.muestra[data-valor=Menta]'
+Check 'los colores del panel cambian el tema' ((Get-Content "$data\ajustes.json" -Raw) -match '"Theme":"Menta"') (Colour 'logo')
+Home 'const c = document.getElementById(`color`); c.value = `#ff8800`; c.dispatchEvent(new Event(`change`))' | Out-Null
 Start-Sleep -Seconds 3
+Check 'se elige un color desde el panel' ((Get-Content "$data\ajustes.json" -Raw) -match '"Theme":"Mi color, claro"') (Colour 'logo')
+Tap '.vista[data-valor=Mar]'
+Tap '[data-op=tema][data-valor^=Seg]'
 $colour = Colour 'logo'
-# El fondo «Mar» es verde azulado: más verde que rojo (el color propio anterior era morado, al revés).
+# El fondo «Mar» es verde azulado: más verde que rojo (el color propio anterior era naranja, al revés).
 $red = [Convert]::ToInt32($colour.Substring(1, 2), 16)
 $green = [Convert]::ToInt32($colour.Substring(3, 2), 16)
 Check 'el navegador toma el color del fondo' ($green -gt $red) $colour
 Shot 36
+Done
 TypeKeys '%f' 2
 ClickUI 'Ajustes'
 ClickUI 'Tema'

@@ -1,6 +1,7 @@
-// Página de inicio: estado (devuelve lo que muestra) | atacar (una web intenta abrir el menú de personalizar)
-// | ejecutar <expresión> | arrastrar <bloque> <sobre-bloque> | escribir <texto> (en la nota).
-const [action, first, second] = process.argv.slice(2);
+// Página de inicio: estado (devuelve lo que muestra) | ejecutar <expresión> | clic <selector>
+// | arrastrar <selector> <columnas> <filas> | soltar <widget> <columna> <fila> | escribir <selector> <texto>
+// | tecla <Delete|Escape> | atacar (una web intenta cambiar la página de inicio).
+const [action, first, second, third] = process.argv.slice(2);
 const targets = (await (await fetch('http://127.0.0.1:9222/json')).json()).filter(t => t.type === 'page');
 const page = action === 'atacar'
   ? targets.find(t => t.url.startsWith('https://example.com'))
@@ -19,30 +20,63 @@ const send = (method, params = {}) => new Promise(resolve => {
 });
 const evaluate = async expression =>
   (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+const measure = async body => JSON.parse(await evaluate(`JSON.stringify((() => { ${body} })())`) ?? 'null');
+const element = selector => `document.querySelector(${JSON.stringify(selector)})`;
+
+// Con el ratón, como una persona.
+const mouse = (type, point, buttons) => send('Input.dispatchMouseEvent',
+  { type, x: point.x, y: point.y, button: buttons || type !== 'mouseMoved' ? 'left' : 'none', buttons, clickCount: 1 });
+const drag = async (from, to) => {
+  await mouse('mouseMoved', from, 0);
+  await mouse('mousePressed', from, 1);
+  for (let step = 1; step <= 10; step++) {
+    await mouse('mouseMoved', { x: from.x + (to.x - from.x) * step / 10, y: from.y + (to.y - from.y) * step / 10 }, 1);
+  }
+  await mouse('mouseReleased', to, 0);
+};
+const center = async selector => {
+  const point = await measure(`const e = ${element(selector)}; if (!e) return null;
+    e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`);
+  if (!point) { console.log(`no está: ${selector}`); process.exit(1); }
+  return point;
+};
+// Ancho de una columna y alto de una fila de la cuadrícula, con su separación.
+const column = () => evaluate(`(document.querySelector('.rejilla').getBoundingClientRect().width + 10) / 12`);
+const row = 66;
 
 if (action === 'atacar') {
-  console.log(await evaluate(`location.href = 'https://larpoptimized.invalid/personalizar'; 'hecho'`));
+  console.log(await evaluate(`for (const clave of [undefined, '', '0'.repeat(32)]) {
+      for (const m of [{ op: 'quitar', id: 'buscador' }, { op: 'organizar' }]) {
+        window.chrome.webview.postMessage({ larp: 'inicio', clave, ...m });
+      }
+    }
+    'hecho'`));
 } else if (action === 'ejecutar') {
   console.log(await evaluate(first) ?? '');
+} else if (action === 'clic') {
+  const point = await center(first);
+  await drag(point, point);
+  console.log('hecho');
 } else if (action === 'arrastrar') {
-  // Con el ratón, como una persona: pulsar abajo del bloque (lejos de sus botones), llevarlo y soltar.
-  const box = async id => JSON.parse(await evaluate(
-    `JSON.stringify(document.querySelector('[data-id=${id}]').getBoundingClientRect())`));
-  const from = await box(first);
-  const to = await box(second);
-  const start = { x: from.x + from.width / 2, y: from.y + from.height - 12 };
-  const end = { x: to.x + to.width / 2, y: to.y + to.height - 12 };
-  const mouse = (type, point, buttons) =>
-    send('Input.dispatchMouseEvent', { type, ...point, button: 'left', buttons, clickCount: 1 });
-  await mouse('mousePressed', start, 1);
-  for (let step = 1; step <= 10; step++) {
-    await mouse('mouseMoved', { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 }, 1);
-  }
-  await mouse('mouseReleased', end, 0);
+  const from = await center(first);
+  await drag(from, { x: from.x + Number(second) * await column(), y: from.y + Number(third) * row });
+  console.log('hecho');
+} else if (action === 'soltar') {
+  await evaluate('scrollTo(0, 0)');
+  const from = await center(`[data-nuevo=${first}]`);
+  const grid = await measure(`const r = document.querySelector('.rejilla').getBoundingClientRect();
+    return { left: r.left, top: r.top, w: Number(${element(`[data-nuevo=${first}]`)}.dataset.w) };`);
+  await drag(from, { x: grid.left + (Number(second) + grid.w / 2) * await column(), y: grid.top + Number(third) * row + 20 });
   console.log('hecho');
 } else if (action === 'escribir') {
-  await evaluate(`{ const n = document.getElementById('nota'); n.focus(); n.select(); }`);
-  await send('Input.insertText', { text: first });
+  await evaluate(`{ const n = ${element(first)}; n.focus(); n.select(); }`);
+  await send('Input.insertText', { text: second });
+  console.log('hecho');
+} else if (action === 'tecla') {
+  const key = { key: first, code: first, windowsVirtualKeyCode: { Delete: 46, Escape: 27 }[first] };
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   console.log('hecho');
 } else {
   console.log(await evaluate(`JSON.stringify({

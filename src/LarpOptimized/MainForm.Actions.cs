@@ -85,10 +85,7 @@ internal sealed partial class MainForm
         AddItem(settings, "Ofrecer guardar contraseñas", "", ToggleSavePasswords, () => _settings.SavePasswords);
         AddItem(settings, "Suspender las otras pestañas ahora", "", () => Run(() => SuspendIdleTabsAsync(TimeSpan.Zero)));
         AddItem(settings, "Usar como navegador predeterminado…", "", ChooseAsDefaultBrowser);
-        AddHomeItems(AddSubmenu(settings, "Página de inicio").DropDownItems);
-        AddHomeItems(_homeMenu.Items);
-        AddThemes(AddSubmenu(_homeMenu.Items, "Tema").DropDownItems);
-        _homeMenu.Closed += ReturnToPage;
+        AddItem(settings, "Personalizar la página de inicio…", "", CustomizeHome);
         settings.Add(new ToolStripSeparator());
         AddItem(settings, "Borrar datos de navegación…", "Ctrl+Shift+Supr", () => Run(ClearDataAsync));
 
@@ -127,7 +124,6 @@ internal sealed partial class MainForm
         _translateMenu.Close();
         _tabMenu.Close();
         _keyMenu.Close();
-        _homeMenu.Close();
         _memoryMenu.Close();
         _suggestions.Hide();
     }
@@ -317,7 +313,7 @@ internal sealed partial class MainForm
     {
         if (name == Theme.FromBackground && Backgrounds.Accent(_settings.Background, _folder) is null)
         {
-            MessageBox.Show(this, "Primero elige un fondo para la página de inicio (Personalizar → Fondo).",
+            MessageBox.Show(this, "Primero elige un fondo: Ajustes → Personalizar la página de inicio → Colores y fondo.",
                 "LarpOptimized");
             return;
         }
@@ -369,7 +365,6 @@ internal sealed partial class MainForm
         _menuRenderer = new MenuRenderer(theme);
         ThemeMenu(_menu, _menuRenderer);
         ThemeMenu(_translateMenu, _menuRenderer);
-        ThemeMenu(_homeMenu, _menuRenderer);
         _addressBox.Invalidate(true);
         _toolbar.Invalidate();
         if (IsHandleCreated) theme.ApplyTitleBar(Handle);

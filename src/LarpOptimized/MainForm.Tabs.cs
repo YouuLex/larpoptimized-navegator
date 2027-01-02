@@ -323,14 +323,6 @@ internal sealed partial class MainForm
             return;
         }
 
-        if (e.Uri == HomePage.CustomizeUrl)
-        {
-            e.Cancel = true;
-            // Solo desde la página de inicio: una web no puede abrir este menú.
-            if (tab == _active && IsShowingHome(tab)) BeginInvoke(ShowHomeMenu);
-            return;
-        }
-
         // NavigateToString llega como "data:"; solo la página de inicio se carga así desde el programa.
         tab.IsHome = e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
         tab.EditingHome = tab.OrganizeNext && tab.IsHome;
